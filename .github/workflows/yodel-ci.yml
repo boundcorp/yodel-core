@@ -65,11 +65,33 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Compile & run 13 C++17 blind-relay / GPS / serial-bridge suites
+      - name: Compile & run 15 C++17 blind-relay / GPS / serial-bridge / TX-ring suites
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror -O2 \
             -Ifirmware/t1000e/include firmware/t1000e/tests/test_relay_core.cpp -o /tmp/test_relay_core
           /tmp/test_relay_core
+
+  t1000e-arm-uf2-build:
+    name: T1000-E ARM nRF52840 .uf2 Builds (S140 v7.3.0 @ 0x27000)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: ${{ runner.os }}-pio-t1000e-${{ hashFiles('firmware/t1000e/platformio.ini', 'firmware/t1000e/boards/*.json') }}
+          restore-keys: |
+            ${{ runner.os }}-pio-t1000e-
+      - name: Install PlatformIO & build both tracker_t1000e .uf2 targets
+        working-directory: firmware/t1000e
+        run: |
+          pip install --quiet platformio
+          pio run -e t1000e -e t1000e_relay
+          test -f .pio/build/t1000e/yodel-t1000e.uf2
+          test -f .pio/build/t1000e_relay/yodel-t1000e_relay.uf2
 
   python-protocol-check:
     name: Python Peer Sim & Protocol Crypto Interop

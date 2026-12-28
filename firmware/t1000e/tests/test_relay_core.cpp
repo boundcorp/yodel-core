@@ -204,13 +204,58 @@ int main() {
   SerialCommand parsedStat = parseSerialCommand("YSTAT");
   assert(parsedStat.kind == SerialCmdKind::GET_STAT);
 
-  // 13. USB-Serial RF Bridge rejects malformed hex, short packets, out-of-band freq, and unknown cmds
+  // 13. USB-Serial RF Bridge rejects malformed hex, short packets, out-of-band freq, trailing junk, and unknown cmds
   assert(parseSerialCommand("YTX,ABCD").kind == SerialCmdKind::INVALID);        // < 24B min
   assert(parseSerialCommand("YTX,ZZZZZZZZ").kind == SerialCmdKind::INVALID);    // non-hex
   assert(parseSerialCommand("YCFG,433000,7,500,22").kind == SerialCmdKind::INVALID);  // out-of-band
+  assert(parseSerialCommand("YCFG,915000,7,500,22,junk").kind == SerialCmdKind::INVALID);  // trailing junk
   assert(parseSerialCommand("YRELAY,9").kind == SerialCmdKind::INVALID);
+  assert(parseSerialCommand("YRELAY,1extra").kind == SerialCmdKind::INVALID);
   assert(parseSerialCommand("UNKNOWN,1").kind == SerialCmdKind::INVALID);
 
-  printf("T1000E_FIRMWARE_HOST_TEST PASS (13/13 suites: dedup, ring64, relay4-fifo, loop-guard, ble-cfg, ble-rx, gps-beacon, location-pin, pkt-validation, millis-wrap, serial-rx-tx, serial-cfg-stat, serial-reject)\n");
+  // 14. TxRingQueue<4> preserves FIFO bursts & counts overflow cleanly without corrupting queued frames
+  TxRingQueue<4> txq;
+  assert(txq.empty());
+  for (uint8_t i = 0; i < 4; ++i) {
+    uint8_t fp[26];
+    makePacket(fp, sizeof(fp), 2, YODEL_PKT_CLIP_FRAME, 101, 0xA001, 42, 0, 2, 1000U + i);
+    assert(txq.push(fp, sizeof(fp), (i % 2) == 0));
+  }
+  uint8_t overflowPkt[26];
+  makePacket(overflowPkt, sizeof(overflowPkt), 2, YODEL_PKT_CLIP_END, 101, 0xA001, 42, 0, 2, 1999U);
+  assert(!txq.push(overflowPkt, sizeof(overflowPkt), false));
+  assert(txq.droppedCount() == 1);
+  assert(txq.size() == 4);
+  for (uint8_t i = 0; i < 4; ++i) {
+    uint8_t popped[YODEL_MAX_PACKET_LEN];
+    uint16_t popLen = 0;
+    bool fromSer = false;
+    assert(txq.pop(popped, &popLen, &fromSer));
+    assert(popLen == 26);
+    assert(fromSer == ((i % 2) == 0));
+    uint32_t salt = (static_cast<uint32_t>(popped[8]) << 24) |
+                    (static_cast<uint32_t>(popped[9]) << 16) |
+                    (static_cast<uint32_t>(popped[10]) << 8) |
+                    static_cast<uint32_t>(popped[11]);
+    assert(salt == 1000U + i);
+  }
+  assert(txq.empty());
+
+  // 15. encodeBleConfig <-> parseBleConfig lossless round-trip
+  BleRadioConfig srcCfg;
+  srcCfg.freqMhz = 915.0f;
+  srcCfg.sf = 10;
+  srcCfg.bwKhz = 250.0f;
+  srcCfg.txDbm = 20;
+  uint8_t encodedCfg[8];
+  encodeBleConfig(srcCfg, encodedCfg);
+  BleRadioConfig decodedCfg;
+  assert(parseBleConfig(encodedCfg, sizeof(encodedCfg), &decodedCfg));
+  assert(fabsf(decodedCfg.freqMhz - 915.0f) < 0.01f);
+  assert(decodedCfg.sf == 10);
+  assert(fabsf(decodedCfg.bwKhz - 250.0f) < 0.01f);
+  assert(decodedCfg.txDbm == 20);
+
+  printf("T1000E_FIRMWARE_HOST_TEST PASS (15/15 suites: dedup, ring64, relay4-fifo, loop-guard, ble-cfg, ble-rx, gps-beacon, location-pin, pkt-validation, millis-wrap, serial-rx-tx, serial-cfg-stat, serial-reject, tx-ring-fifo, cfg-roundtrip)\n");
   return 0;
 }

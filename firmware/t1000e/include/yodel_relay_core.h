@@ -210,6 +210,82 @@ inline bool parseBleConfig(const uint8_t* data, size_t len, BleRadioConfig* out)
 }
 
 /**
+ * Encodes BleRadioConfig back into the 8-byte BLE CONFIG characteristic format
+ * so BLE readers stay in sync after USB-Serial `YCFG` retuning.
+ */
+inline void encodeBleConfig(const BleRadioConfig& cfg, uint8_t out[8]) {
+  const uint32_t freqKhz = static_cast<uint32_t>(cfg.freqMhz * 1000.0f + 0.5f);
+  const uint16_t bwKhz = static_cast<uint16_t>(cfg.bwKhz + 0.5f);
+  out[0] = static_cast<uint8_t>((freqKhz >> 24) & 0xFF);
+  out[1] = static_cast<uint8_t>((freqKhz >> 16) & 0xFF);
+  out[2] = static_cast<uint8_t>((freqKhz >> 8) & 0xFF);
+  out[3] = static_cast<uint8_t>(freqKhz & 0xFF);
+  out[4] = cfg.sf;
+  out[5] = static_cast<uint8_t>((bwKhz >> 8) & 0xFF);
+  out[6] = static_cast<uint8_t>(bwKhz & 0xFF);
+  out[7] = static_cast<uint8_t>(cfg.txDbm);
+}
+
+/**
+ * Fixed-capacity FIFO TX ring queue (zero heap allocation) so back-to-back BLE
+ * `WRITE_NO_RESPONSE` bursts (`CLIP_FRAME`, `CLIP_END`, `CLIP_TRANSCRIPT`) and
+ * USB-Serial `YTX` frames never overwrite an in-flight LoRa transmission.
+ */
+template <size_t Capacity = 8>
+class TxRingQueue {
+ public:
+  struct Entry {
+    uint8_t data[YODEL_MAX_PACKET_LEN] = {0};
+    uint16_t len = 0;
+    bool fromSerial = false;
+  };
+
+  void clear() {
+    head_ = 0;
+    tail_ = 0;
+    count_ = 0;
+    dropped_ = 0;
+  }
+
+  bool push(const uint8_t* pkt, uint16_t len, bool fromSerial = false) {
+    if (pkt == nullptr || len == 0 || len > YODEL_MAX_PACKET_LEN) return false;
+    if (count_ >= Capacity) {
+      dropped_++;
+      return false;
+    }
+    Entry& dst = entries_[tail_];
+    memcpy(dst.data, pkt, len);
+    dst.len = len;
+    dst.fromSerial = fromSerial;
+    tail_ = (tail_ + 1) % Capacity;
+    count_++;
+    return true;
+  }
+
+  bool pop(uint8_t* outBuf, uint16_t* outLen, bool* outFromSerial = nullptr) {
+    if (count_ == 0 || outBuf == nullptr || outLen == nullptr) return false;
+    const Entry& src = entries_[head_];
+    memcpy(outBuf, src.data, src.len);
+    *outLen = src.len;
+    if (outFromSerial != nullptr) *outFromSerial = src.fromSerial;
+    head_ = (head_ + 1) % Capacity;
+    count_--;
+    return true;
+  }
+
+  size_t size() const { return count_; }
+  bool empty() const { return count_ == 0; }
+  uint32_t droppedCount() const { return dropped_; }
+
+ private:
+  Entry entries_[Capacity];
+  size_t head_ = 0;
+  size_t tail_ = 0;
+  size_t count_ = 0;
+  uint32_t dropped_ = 0;
+};
+
+/**
  * Encodes BLE PACKET notify frame sent from T1000-E -> Android:
  *   [2B rssiDbm int16 BE][1B snrQuarterDb int8][rawPacket...]
  */

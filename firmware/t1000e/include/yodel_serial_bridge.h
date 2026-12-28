@@ -49,7 +49,7 @@ inline size_t encodeHexUpper(const uint8_t* data, size_t len, char* out, size_t 
 inline bool decodeHex(const char* hex, uint8_t* out, size_t outCap, uint16_t* outLen) {
   if (hex == nullptr || out == nullptr || outLen == nullptr) return false;
   size_t len = strlen(hex);
-  while (len > 0 && (hex[len - 1] == '\r' || hex[len - 1] == '\n' || hex[len - 1] == ' ')) {
+  while (len > 0 && (hex[len - 1] == '\r' || hex[len - 1] == '\n' || hex[len - 1] == ' ' || hex[len - 1] == '\t')) {
     len--;
   }
   if (len == 0 || (len % 2) != 0) return false;
@@ -94,6 +94,11 @@ inline size_t formatSerialRxLine(
   return static_cast<size_t>(hdrLen) + hexLen + 1;
 }
 
+inline bool isLineEndOrSpace(const char* p) {
+  while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+  return *p == '\0';
+}
+
 /**
  * Parses a single newline-stripped ASCII command received over USB-CDC Serial:
  *   YTX,<hex>
@@ -109,8 +114,7 @@ inline SerialCommand parseSerialCommand(const char* rawLine) {
   while (*rawLine == ' ' || *rawLine == '\t' || *rawLine == '\r' || *rawLine == '\n') rawLine++;
   if (*rawLine == '\0') return cmd;
 
-  if (strncmp(rawLine, "YSTAT", 5) == 0 &&
-      (rawLine[5] == '\0' || rawLine[5] == '\r' || rawLine[5] == '\n' || rawLine[5] == ' ')) {
+  if (strncmp(rawLine, "YSTAT", 5) == 0 && isLineEndOrSpace(rawLine + 5)) {
     cmd.kind = SerialCmdKind::GET_STAT;
     return cmd;
   }
@@ -128,7 +132,7 @@ inline SerialCommand parseSerialCommand(const char* rawLine) {
   }
 
   if (strncmp(rawLine, "YRELAY,", 7) == 0) {
-    if (rawLine[7] == '0' || rawLine[7] == '1') {
+    if ((rawLine[7] == '0' || rawLine[7] == '1') && isLineEndOrSpace(rawLine + 8)) {
       cmd.kind = SerialCmdKind::SET_RELAY;
       cmd.relayEnabled = (rawLine[7] == '1');
     } else {
@@ -142,7 +146,9 @@ inline SerialCommand parseSerialCommand(const char* rawLine) {
     unsigned long sf = 0;
     unsigned long bwKhz = 0;
     long txDbm = 0;
-    if (sscanf(rawLine + 5, "%lu,%lu,%lu,%ld", &freqKhz, &sf, &bwKhz, &txDbm) == 4 &&
+    int consumed = 0;
+    if (sscanf(rawLine + 5, "%lu,%lu,%lu,%ld%n", &freqKhz, &sf, &bwKhz, &txDbm, &consumed) == 4 &&
+        consumed > 0 && isLineEndOrSpace(rawLine + 5 + consumed) &&
         sf <= 255UL && bwKhz <= 65535UL && txDbm >= -128L && txDbm <= 127L) {
       uint8_t packed[8] = {
           static_cast<uint8_t>((freqKhz >> 24) & 0xFF),
