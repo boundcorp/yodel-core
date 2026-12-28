@@ -1,6 +1,6 @@
 # Yodel — Vision, Product Architecture & Roadmap
 
-**Yodel — Voice Mesh Radio** (`boundcorp/yodel`) is an off-grid LoRa voice mesh system combining **TeamSpeak-style multi-room channels**, **true low-bitrate audio**, **zero-drop verified delivery**, **encrypted crew GPS & rally pins**, and **hands-free headset/watch ergonomics**.
+**Yodel — Voice Mesh Radio** (`yodel-chat/yodel-core`) is an off-grid LoRa voice mesh system built for teams — combining **realtime voice mesh with automatic async fallback**, **multi-room channels**, **true low-bitrate audio**, **zero-drop verified delivery**, and **encrypted team GPS & rally pins**.
 
 ---
 

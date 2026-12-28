@@ -15,7 +15,7 @@ const DOC_SECTIONS: NavSection[] = [
   { id: 'architecture', label: '3-Tier Connectivity', group: 'Start Here' },
   { id: 'transports', label: 'Pluggable Transports', group: 'Radio & Audio' },
   { id: 'dsp', label: 'Audio DSP & Wind Cut', group: 'Radio & Audio' },
-  { id: 'peripherals', label: 'Pebble, Headsets & Wake', group: 'Radio & Audio' },
+  { id: 'peripherals', label: 'Headsets, PTT & Wake', group: 'Radio & Audio' },
   { id: 'firmware', label: 'T1000-E & USB Serial', group: 'Hardware & Server' },
   { id: 'yodel-base', label: 'Self-Hosted Yodel Base', group: 'Hardware & Server' },
   { id: 'verification', label: 'Testing & CI Gates', group: 'Hardware & Server' },
@@ -189,7 +189,7 @@ export function DocsPage() {
           <section id="overview" className="scroll-mt-24 space-y-4">
             <h2 className="text-2xl font-black tracking-tight">Overview &amp; Repository Layout</h2>
             <p className="text-sm leading-relaxed text-[var(--yodel-text-secondary)]">
-              Yodel separates its open-source radio, watch, protocol, and self-hosted server core
+              Yodel separates its open-source radio, protocol, and self-hosted server core
               from the commercial store-distributed mobile app so anyone can audit the wire crypto,
               flash hardware, or run their own crew server independently.
             </p>
@@ -212,15 +212,6 @@ export function DocsPage() {
                       Handheld puck &amp; headless blind relay firmware + USB-Serial RF bridge
                     </td>
                     <td className="px-4 py-2.5 font-mono">nRF52840 · LR1110 · C++17</td>
-                  </tr>
-                  <tr>
-                    <td className="px-4 py-2.5 font-mono font-bold text-[var(--yodel-text)]">
-                      pebble/
-                    </td>
-                    <td className="px-4 py-2.5">
-                      Wrist PTT, room switch, mute toggle, live captions &amp; Rally Pin HUD
-                    </td>
-                    <td className="px-4 py-2.5 font-mono">PebbleOS C11 · AppMessage</td>
                   </tr>
                   <tr>
                     <td className="px-4 py-2.5 font-mono font-bold text-[var(--yodel-text)]">
@@ -458,32 +449,10 @@ export function DocsPage() {
             className="scroll-mt-24 space-y-4 border-t border-[var(--yodel-border)] pt-10"
           >
             <h2 className="text-2xl font-black tracking-tight">
-              Pebble Watchapp, Headsets &amp; Wake Words
+              Headsets, Pocket PTT &amp; Wake Words
             </h2>
 
             <div className="space-y-4 text-sm leading-relaxed text-[var(--yodel-text-secondary)]">
-              <div>
-                <h3 className="text-sm font-extrabold text-[var(--yodel-text)]">
-                  Core Devices Pebble Watchapp (<code className={CODE_CLS}>pebble/</code>)
-                </h3>
-                <p className="mt-1 text-xs leading-relaxed">
-                  Communicates over a <strong>256 B AppMessage inbox / 64 B outbox</strong>. Button
-                  controls send <code className={CODE_CLS}>KEY_COMMAND = 0</code>:{' '}
-                  <code className={CODE_CLS}>Select</code> hold = PTT (
-                  <code className={CODE_CLS}>1=PTT_DOWN</code>,{' '}
-                  <code className={CODE_CLS}>2=PTT_UP</code>),{' '}
-                  <code className={CODE_CLS}>Up/Down</code> = room cycle (
-                  <code className={CODE_CLS}>3/4</code>),{' '}
-                  <code className={CODE_CLS}>Long-Up</code> = replay last (
-                  <code className={CODE_CLS}>5</code>), and{' '}
-                  <code className={CODE_CLS}>Long-Down</code> = mute toggle (
-                  <code className={CODE_CLS}>7</code>). Incoming{' '}
-                  <code className={CODE_CLS}>LOCATION_PIN</code> packets format bearing + distance (
-                  <code className={CODE_CLS}>PIN: Meet Point (252m NE - AUDREY)</code>) with a
-                  deduped double-pulse vibration.
-                </p>
-              </div>
-
               <div>
                 <h3 className="text-sm font-extrabold text-[var(--yodel-text)]">
                   Bluetooth Audio Ducking &amp; Pocket Hardware PTT
@@ -637,8 +606,8 @@ pio run -e t1000e -e t1000e_relay
               Run the exact same deterministic checks enforced by{' '}
               <code className={CODE_CLS}>.github/workflows/yodel-ci.yml</code> (brand-copy lint,
               portable Vite builds for <code className={CODE_CLS}>/</code> &amp;{' '}
-              <code className={CODE_CLS}>/yodel-core/</code>, strict Pebble C11 host simulation, 13
-              C++17 T1000-E relay/serial suites, and Python AES-256-GCM blind-relay interop):
+              <code className={CODE_CLS}>/yodel-core/</code>, 13 C++17 T1000-E relay/serial
+              suites, and Python AES-256-GCM blind-relay interop):
             </p>
 
             <CopyBlock

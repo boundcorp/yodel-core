@@ -27,8 +27,8 @@ const PILLARS = [
   {
     badge: 'HANDS-FREE',
     accent: 'text-[var(--yodel-repairing)] border-[var(--yodel-repairing)]/40 bg-[var(--yodel-repairing)]/10',
-    title: 'Pocket PTT, Pebble & Wake Words',
-    body: 'Key up via T1000-E card button, hardware Volume-Down, Pebble watch (with 256 B live wrist captions), or state-scoped on-device trainable wake words—while music stays stereo A2DP until you transmit.',
+    title: 'Pocket PTT & Wake Words',
+    body: 'Key up via T1000-E card button, hardware Volume-Down, or state-scoped on-device trainable wake words—while music stays stereo A2DP until you transmit.',
   },
 ];
 
@@ -43,15 +43,16 @@ export function HomePage({ daylight }: { daylight: boolean }) {
               Open-Source Voice Mesh Radio · Protocol v2
             </div>
             <h1 className="text-4xl font-black tracking-tight md:text-5xl">
-              TeamSpeak-style voice mesh radio — zero cell service required.
+              Realtime voice mesh, async fallback.
             </h1>
             <p className="text-base leading-relaxed text-[var(--yodel-text-secondary)] md:text-lg">
-              Yodel pairs your phone, Bluetooth headset, and Pebble watch with a pocket-sized{' '}
-              <strong className="text-[var(--yodel-text)]">915 MHz LoRa radio</strong>. Stream true
+              <strong className="text-[var(--yodel-text)]">Yodel is built for teams.</strong> Pair
+              your phone and Bluetooth headset with a pocket-sized{' '}
+              <strong className="text-[var(--yodel-text)]">915 MHz LoRa radio</strong> — stream true
               Opus voice live across <code className={CODE_CLS}>#MAIN</code> and{' '}
-              <code className={CODE_CLS}>#SQUAD</code>, auto-repair dropped frames with selective
-              NACKs, plot encrypted crew GPS &amp; rally pins offline, and pair your entire crew
-              with a single QR scan.
+              <code className={CODE_CLS}>#SQUAD</code>, auto-repair dropped frames into verified
+              async clips, plot encrypted team GPS &amp; rally pins offline, and sync your whole
+              team with a single QR scan.
             </p>
             <div className="flex flex-wrap gap-3 pt-2">
               <Link

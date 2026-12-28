@@ -198,35 +198,106 @@ export function ArqLiveDemo() {
         </div>
       </div>
 
-      {/* Resulting Receiver Voice Feed Card Preview */}
-      <div className="mt-4 grid gap-4 md:grid-cols-3">
-        <div className="rounded-2xl border border-[var(--yodel-border)] bg-[var(--yodel-bg)] p-4 md:col-span-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+      {/* Resulting Receiver Mobile App Incoming Message Preview */}
+      <div className="mt-5 grid gap-4 md:grid-cols-3">
+        <div className="overflow-hidden rounded-2xl border border-[var(--yodel-border)] bg-[var(--yodel-bg)] shadow-lg md:col-span-2">
+          {/* Mini Mobile App Chrome Header */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--yodel-border)] bg-[var(--yodel-panel)]/70 px-4 py-2 font-mono text-[10px]">
             <div className="flex items-center gap-2">
-              <span className="h-2.5 w-2.5 rounded-full bg-[var(--yodel-repairing)]" />
-              <span className="text-sm font-black">AUDREY · 0:01</span>
-              <span className="rounded border border-[var(--yodel-repaired)]/40 bg-[var(--yodel-repaired)]/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[var(--yodel-repaired)]">
-                ♪ E-C
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  phase === 'verified'
+                    ? 'bg-[var(--yodel-live)]'
+                    : 'animate-pulse bg-[var(--yodel-beacon)]'
+                }`}
+              />
+              <span className="font-black tracking-wider text-[var(--yodel-text)] uppercase">
+                Yodel App · Incoming Voice Message
+              </span>
+              <span className="rounded bg-[var(--yodel-surface)] px-1.5 py-0.5 font-bold text-[var(--yodel-beacon)]">
+                #MAIN
               </span>
             </div>
-            <span className={`rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-black ${feedStatusBadge.cls}`}>
-              {feedStatusBadge.label}
-            </span>
+            <div className="flex items-center gap-2 text-[var(--yodel-text-secondary)]">
+              <span>1-HOP · -74 dBm</span>
+              <span className="inline-flex items-end gap-[2px]" aria-hidden="true">
+                <span className="h-1.5 w-[3px] rounded-sm bg-[var(--yodel-live)]" />
+                <span className="h-2 w-[3px] rounded-sm bg-[var(--yodel-live)]" />
+                <span className="h-2.5 w-[3px] rounded-sm bg-[var(--yodel-live)]" />
+                <span className="h-3 w-[3px] rounded-sm bg-[var(--yodel-live)]" />
+              </span>
+            </div>
           </div>
-          <p className="mt-2 text-sm italic text-[var(--yodel-text)]">
-            “Copy on #MAIN — moving to Meet Point, link is crystal clear!”
-          </p>
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-[var(--yodel-text-secondary)]">
-            <span>
-              {TOTAL_FRAMES} fr · 1-HOP · -74 dBm · {lossPct}% live loss · 2× CLIP_TRANSCRIPT
-            </span>
-            <span className="font-bold text-[var(--yodel-live)]">
-              {phase === 'verified' && dropped.length >= 2
-                ? 'AUTO-REPLAY CLEAN CLIP ✓'
-                : phase === 'verified'
-                  ? 'ARCHIVED IN VOICE FEED ✓'
-                  : 'PLAYING LIVE + BUFFERING…'}
-            </span>
+
+          {/* Authentic In-App Voice Feed Card */}
+          <div className="p-4">
+            <div className="relative overflow-hidden rounded-xl border border-[var(--yodel-border)] bg-[var(--yodel-surface)] pl-1.5">
+              {/* Left Rider Color Accent Bar */}
+              <div
+                className="absolute inset-y-0 left-0 w-1.5 bg-[var(--yodel-repairing)]"
+                aria-hidden="true"
+              />
+              <div className="p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 border-[var(--yodel-repairing)] bg-[var(--yodel-repairing)]/15 font-mono text-xs font-black text-[var(--yodel-repairing)]">
+                      A
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-black text-[var(--yodel-text)]">AUDREY</span>
+                        <span className="rounded border border-[var(--yodel-repaired)]/40 bg-[var(--yodel-repaired)]/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[var(--yodel-repaired)]">
+                          ♪ E-C
+                        </span>
+                      </div>
+                      <div className="font-mono text-[10px] text-[var(--yodel-text-secondary)]">
+                        Just now · 0:01 · {TOTAL_FRAMES} Opus frames
+                      </div>
+                    </div>
+                  </div>
+
+                  <span
+                    className={`rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-black ${feedStatusBadge.cls}`}
+                  >
+                    {feedStatusBadge.label}
+                  </span>
+                </div>
+
+                {/* Mini Waveform + Caption Bubble */}
+                <div className="mt-3 flex items-center gap-3 rounded-lg border border-[var(--yodel-border)]/70 bg-[var(--yodel-bg)] px-3 py-2.5">
+                  <div className="flex h-6 shrink-0 items-center gap-[3px]" aria-hidden="true">
+                    {[35, 70, 95, 55, 85, 45, 90, 60, 40].map((pct, i) => (
+                      <span
+                        key={i}
+                        style={{ height: `${pct}%` }}
+                        className={`w-[3px] rounded-full transition-colors ${
+                          phase === 'verified'
+                            ? 'bg-[var(--yodel-live)]'
+                            : 'bg-[var(--yodel-repaired)]/80'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                  <p className="text-xs italic leading-snug text-[var(--yodel-text)] sm:text-sm">
+                    “Copy on #MAIN — moving to Meet Point, link is crystal clear!”
+                  </p>
+                </div>
+
+                {/* App Card Footer */}
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-[var(--yodel-text-secondary)]">
+                  <span>
+                    {lossPct}% live loss · 2× CLIP_TRANSCRIPT
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--yodel-live)]/40 bg-[var(--yodel-live)]/10 px-2.5 py-1 text-[10px] font-black text-[var(--yodel-live)]">
+                    {phase === 'verified' && dropped.length >= 2
+                      ? '▶ AUTO-REPLAY CLEAN CLIP ✓'
+                      : phase === 'verified'
+                        ? '▶ REPLAY VERIFIED CLIP ✓'
+                        : '● PLAYING LIVE + BUFFERING…'}
+                  </span>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -239,7 +310,7 @@ export function ArqLiveDemo() {
               Isolated 1-frame drops (<span className="font-mono text-[var(--yodel-beacon)]">FEC*</span>)
               are masked live in real time by Opus In-Band FEC. Longer bursts trigger a tiny 8-byte{' '}
               <span className="font-mono text-[var(--yodel-text)]">CLIP_NACK</span> so the clean clip
-              auto-replays ~1 s later.
+              auto-replays ~1 s later inside your Voice Feed.
             </p>
           </div>
           <div className="mt-3 font-mono text-[10px] text-[var(--yodel-repaired)]">

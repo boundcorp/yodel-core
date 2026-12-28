@@ -78,7 +78,7 @@ export function ProtocolPage() {
             ['2 · CLIP_END', '[1B codecId][2B totalFrames][2B durationMs]', 'Transmitted 2× (40 ms apart) on PTT release to trigger immediate gap verification.'],
             ['3 · CLIP_NACK', '[2B targetSenderId][2B baseFrameIndex][4B missingBitmask]', 'Jittered selective-repeat request fulfilled by sender or any caching peer/relay (swarm repair).'],
             ['4 · BEACON', '[1B bat][1B nameLen][callsign] + opt [1B flags][4B latE7][4B lonE7][2B altM]', 'Presence heartbeat with opt-in AES-256-GCM GPS coordinates (~1.1 cm resolution) for the offline Crew Map, RSSI telemetry, and rider chime mapping.'],
-            ['5 · CLIP_TRANSCRIPT', '[1B textLen <= 160][UTF-8 caption]', 'Transmitted 2× (40 ms apart) after CLIP_END (~94% survival at 25% RF loss) for searchable Voice Feed & Pebble HUD.'],
+            ['5 · CLIP_TRANSCRIPT', '[1B textLen <= 160][UTF-8 caption]', 'Transmitted 2× (40 ms apart) after CLIP_END (~94% survival at 25% RF loss) for searchable Voice Feed captions & lock-screen alerts.'],
             ['6 · LOCATION_PIN', '[4B latE7][4B lonE7][2B altM][1B labelLen <= 32][UTF-8 label]', 'Encrypted crew rally / meeting-point pin broadcast 2× across rooms for instant plotting on the offline Crew Map widget.'],
           ].map(([name, layout, desc]) => (
             <div
