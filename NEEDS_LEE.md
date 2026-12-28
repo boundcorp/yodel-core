@@ -30,6 +30,10 @@
 ---
 
 ## ✅ Resolved Decisions
+- **2026-12-28 (Multi-Device Cryptographic Identity & Spoof Detection):**
+  - **1 User Identity Key (`userEd25519`) + Unique `deviceId` per Device:** Share one Ed25519 user identity key (or signed device cert) across multiple devices (phone, tablet, Home Base) while each device keeps its own unique `deviceId` (`senderId`) so AES-256-GCM nonces never collide.
+  - **Root Signing (0 B added to live 60 ms `CLIP_FRAME`s):** Attach 64 B Ed25519 signatures (~0.15 ms verify) on `CLIP_END` (signing frames SHA-256 digest), `MEDIA_END`, `LOCATION_PIN`, `CLIP_TRANSCRIPT`, and `BEACON` (`userPubKey + callsign + deviceId + deviceLabel`).
+  - **UI & Spoof Guard:** Teammates see both devices distinctly on Roster/Map (`LEE · Pixel`, `LEE · Base`) with verified checkmarks, feed messages group under `LEE`, and any other/missing key claiming `"LEE"` triggers a **`⚠ KEY COLLISION · UNVERIFIED`** alert.
 - **2026-12-28 (Dual-Tier Progressive Images — `MEDIA_CHUNK` / `MEDIA_END`):**
   - Added encrypted progressive image support (`PacketType.MEDIA_CHUNK = 7`, `MEDIA_END = 8`, codec-agnostic `1=WEBP, 2=AVIF, 3=JPEG` with IEEE CRC-32 & selective `CLIP_NACK` repair).
   - Hard LoRa size ceilings: **`<= 5 KB` on `SF7/500k`** (`<= 2 KB` on `SF10/250k`), blocked in Meshtastic Text-Only Mode (`mtxt=true`), lowest TX priority (immediately yields to live PTT); full-res tier (`<= 512 KB`, `isFullResTier=true`) rides IP uplink only and upgrades existing LoRa previews in-place.
