@@ -1,0 +1,23 @@
+{
+  "name": "yodel-pebble",
+  "author": "Bound Corp",
+  "version": "0.1.0",
+  "keywords": ["pebble-app", "lora", "voice-mesh", "ptt"],
+  "pebble": {
+    "displayName": "Yodel",
+    "uuid": "796f6465-6c00-4b1e-9a10-000000000001",
+    "sdkVersion": "3",
+    "targetPlatforms": ["aplite", "basalt", "chalk", "diorite", "emery"],
+    "messageKeys": {
+      "KEY_COMMAND": 0,
+      "KEY_ROOM_NAME": 1,
+      "KEY_STATUS_TEXT": 2,
+      "KEY_UNREAD_COUNT": 3,
+      "KEY_RSSI_DBM": 4,
+      "KEY_CAPTION_TEXT": 5
+    },
+    "resources": {
+      "media": []
+    }
+  }
+}

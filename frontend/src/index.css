@@ -1,0 +1,33 @@
+@import "tailwindcss";
+
+:root {
+  --yodel-bg: #0B1016;
+  --yodel-surface: #151E28;
+  --yodel-panel: #1E2B3A;
+  --yodel-border: #2E4054;
+  --yodel-text: #F4F7FA;
+  --yodel-text-secondary: #A8BBD0;
+  --yodel-beacon: #FF6A2B;
+  --yodel-live: #2CEAA3;
+  --yodel-repaired: #38BDF8;
+  --yodel-repairing: #FBBF24;
+}
+
+.daylight {
+  --yodel-bg: #F4F7FA;
+  --yodel-surface: #FFFFFF;
+  --yodel-panel: #E8EEF5;
+  --yodel-border: #CBD5E1;
+  --yodel-text: #0B1016;
+  --yodel-text-secondary: #334155;
+  --yodel-beacon: #C23B06;
+  --yodel-live: #047857;
+  --yodel-repaired: #0369A1;
+  --yodel-repairing: #B45309;
+}
+
+body {
+  background-color: var(--yodel-bg);
+  color: var(--yodel-text);
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
+}

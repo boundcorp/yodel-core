@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 64" fill="none">
+  <!-- Yodel Geometric Wordmark (Vector Paths, Dark Background Variant) -->
+  <!-- Y -->
+  <path d="M8 10H21.5L32 29.5L42.5 10H56L38 41V56H26V41L8 10Z" fill="#F4F7FA"/>
+  <!-- O -->
+  <path fill-rule="evenodd" clip-rule="evenodd" d="M84 9C69.5 9 59 19 59 33C59 47 69.5 57 84 57C98.5 57 109 47 109 33C109 19 98.5 9 84 9ZM84 20C76.2 20 71 25.5 71 33C71 40.5 76.2 46 84 46C91.8 46 97 40.5 97 33C97 25.5 91.8 20 84 20Z" fill="#F4F7FA"/>
+  <!-- D -->
+  <path fill-rule="evenodd" clip-rule="evenodd" d="M121 10H141C156 10 166 19.2 166 33C166 46.8 156 56 141 56H121V10ZM133 21V45H140.5C148.8 45 154 40.2 154 33C154 25.8 148.8 21 140.5 21H133Z" fill="#F4F7FA"/>
+  <!-- E -->
+  <path d="M178 10H217V21H190V27.5H213V38H190V45H218V56H178V10Z" fill="#F4F7FA"/>
+  <!-- L -->
+  <path d="M230 10H242V45H271V56H230V10Z" fill="#F4F7FA"/>
+</svg>

@@ -1,0 +1,58 @@
+# Needs Lee — Decisions, Open Questions & Human Gates
+
+> **Rule for Autonomous Grind Ticks:** Every item requiring Lee's decision, purchase, visual sign-off, or physical hardware belongs **here** — never buried in prose or repeated across ticks. Reply with short codes like `"Q1-A, Q2-B"` and the agent will apply them and move items to **Resolved**.
+
+---
+
+## 🔴 High-Priority Decisions (Reply Anytime to Steer the Grind)
+
+*(None currently blocking — autonomous Watch #1 is running cleanly!)*
+
+---
+
+## ❓ Open Product Questions (Low-Urgency / Safe Defaults Active)
+
+### Q4. Offline Speech / Wake Model Packaging (`sherpa-onnx`)
+- **Q4-A (Recommended — Default):** Keep APK lean (~35 MB) and add an in-app **1-tap Wi-Fi download** for the ~30 MB `sherpa-onnx` streaming caption + zero-shot KWS model pack before heading to the mountain.
+- **Q4-B:** Bundle the ~30 MB model directly inside the APK so zero-internet first-run works out of the box (~65 MB APK).
+
+### Q5. Pocket Hardware PTT Shortcut
+- **Q5-A (Recommended — Default):** Opt-in **Hold Volume Down = PTT** when Yodel is foreground/active (plus Pebble `Select` hold & T1000-E card button).
+- **Q5-B:** Skip Volume-button override (rely exclusively on Pebble watch + T1000-E button + Wake Words).
+
+### Q6. iOS Priority Timeline
+- **Q6-A (Recommended — Default):** Keep Android 100% field-ready first (since you & Audrey both use Android + new Pebbles), and defer Swift `CoreBluetooth`/`AVAudioEngine` iOS implementation until after T1000-E field tests.
+- **Q6-B:** Start porting the iOS native module in parallel during week 2 of the grind.
+
+---
+
+## 📦 Hardware Arrival Gates (Blocked on Physical Delivery)
+
+- [ ] **ELIKIDSTO `B08GQ83MJF` Bluetooth Boom-Mic Helmet Kit** (ordered for Lee)
+  - *Action when arrived:* Pair with Android phone, disable 10s auto-answer in kit settings, benchmark boom mic wind rejection (`HPF 120Hz + RNNoise`) + A2DP Spotify ducking, and inspect detachable speaker/mic connector for Rev 0 custom PCB reuse.
+- [ ] **2× SenseCAP Card Tracker T1000-E + clips** (ordered; ETA ~1–2 weeks)
+  - *Action when arrived:* Double-tap button on USB → drag-and-drop `yodel-t1000e.uf2` → pair in **Radio & Crew Hub** → run Mt. Rose `SF7/500k` vs `SF10/250k` range test.
+- [ ] **Pebble `.pbw` install & live watch test**
+  - *Action when ready:* Sideload `pebble/` watchapp onto new Core Devices Pebble and verify `Select` hold PTT + `KEY_CAPTION_TEXT = 5` wrist captions.
+- [ ] **Optional 3rd T1000-E / External-Antenna Relay Node**
+  - *Action if pursuing Mt. Rose ↔ North Reno Yagi link:* Flash `yodel-t1000e_relay.uf2` (already compiled) and test 2-hop / 3-hop blind relay.
+
+---
+
+## ✅ Resolved Decisions
+- **2026-12-28 (Grill #1–#6 + Hybrid 5G Uplink):**
+  - **Repo split:** `yodel-cloud` (private SaaS Django backend) vs `yodel-core` (open-source: `mobile/`, `firmware/`, `pebble/`, `docs/`, `frontend/` GH Pages, `scripts/` bench rig, and `server/` self-hosted Yodel Base).
+  - **Hybrid 5G/Wi-Fi Uplink:** Enabled by default on mobile (`CompositeTransport` = active RF + `wss://` blind packet broker via opaque `crewTopic` HMAC, configurable `serverHost` per crew in `yodel://crew/v1`, optional off-grid RF-only) so real phones can chat immediately over 5G before T1000-Es arrive.
+  - **Yodel Base (`server/`):** Based on `cookiecutter-django-boundcorp`; Phase 1 = `wss://` broker + USB-Serial T1000-E gateway + Swarm NACK cache + **LiveKit** WebRTC sidecar (listen-only spectators by default, `can_tx_lora` RBAC, PTT-gated + bridge VAD); Phase 2 = **`django-ergo`** bots (configurable rooms, pluggable LLM, wake phrase, last-`X` context + tunable auto-summarization).
+  - **Security posture:** Confirmation sheet before any `yodel://crew/v1` deep-link mutates crew config, `crypto.getRandomValues()` high-entropy keys + cached PBKDF2-HMAC-SHA256 (100k rounds), and per-sender replay window.
+- **2026-12-28:** Keep both RF transports (`T1000-E` custom GATT for fast live voice/button PTT + `Meshtastic` BLE bridge) and default Meshtastic to **Crew Opt-In Text-Only Mode** (`meshtasticTextOnly = true`, synced in `yodel://crew/v1` QR `"mtxt"`) so public town Meshtastic repeaters carry encrypted captions, GPS beacons, and rally pins without audio bursts.
+- **2026-12-27:** Deferred Django backend API work (keeping cookiecutter Docker stack with Vite, Postgres, and Garage ready to host later); focused Vite frontend on Landing (`/`), Build DIY Getting Started (`/build`), Docs (`/docs` + `/protocol`), and Yodel Pod Coming Soon (`/device`).
+- **2026-12-27:** Restored the original geometric mountain-triangle + negative-space `Y` + LoRa arcs brandmark across `brand/`, `frontend/`, and `mobile/` while keeping the **`VOICE MESH RADIO`** tagline and zero mountain/snowboarding copy.
+- **2026-12-27 (Q3):** Lee ordered the **ELIKIDSTO `B08GQ83MJF`** Bluetooth boom-mic kit; added to Hardware Arrival Checkpoints for mic/wind benchmark & Rev 0 harness inspection.
+- **2026-12-27 (Q7-A):** Approved `MeshtasticBleTransport` (`PRIVATE_APP` portnum over stock Meshtastic BLE GATT) as a P0 3rd transport to leverage public Meshtastic coverage in town.
+- **2026-12-27 (Q2-A):** Approved rolling 24h hourly autonomous grind windows (24 ticks/window) with daily digest + immediate bubble-up for new `NEEDS_LEE.md` blockers.
+- **2026-12-27:** Brand tagline updated to **`VOICE MESH RADIO`**; removed all mountain & snowboarding references across the app, brand SVGs, and open-source frontend.
+- **2026-12-27 (Q1-A):** Synced Yodel UI/UX to Penpot `r14` (Obsidian Dark + Daylight High-Contrast `#F4F7FA`/`#C23B06`, SVG brandmark/wordmark/lockups, reusable component library, 4-tab bottom nav, 96px Hero PTT bar).
+- **2026-12-27:** Generated `cookiecutter-django-boundcorp` at repo root (`yodel/` Django backend + `frontend/` Vite React 19 open-source protocol/docs site); hardware kits planned as a separate venture.
+- **2026-12-27:** Skip adjacent scat/poop project integration; proceed with Yodel standalone autonomous grind + explicit `NEEDS_LEE.md` human-attention bubbling.
+- **2026-12-27:** True audio only (`libopus 1.5.2` + `Xiph RNNoise`), Unified Yodel-ARQ (no Live vs Async toggle), trainable + zero-shot wake words, musical per-action & per-rider chimes, encrypted `CLIP_TRANSCRIPT` captions, and Offline Crew QR Sync.

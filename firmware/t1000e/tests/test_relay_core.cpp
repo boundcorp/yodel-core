@@ -1,0 +1,216 @@
+#include <assert.h>
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+#include "yodel_relay_core.h"
+#include "yodel_serial_bridge.h"
+
+using namespace yodel_fw;
+
+static void makePacket(
+    uint8_t* buf,
+    size_t len,
+    uint8_t ver,
+    uint8_t type,
+    uint16_t roomId,
+    uint16_t senderId,
+    uint16_t clipId,
+    uint8_t hopCount,
+    uint8_t maxHops,
+    uint32_t salt) {
+  memset(buf, 0xAB, len);
+  buf[0] = static_cast<uint8_t>(((ver & 0x0F) << 4) | (type & 0x0F));
+  buf[1] = static_cast<uint8_t>((roomId >> 8) & 0xFF);
+  buf[2] = static_cast<uint8_t>(roomId & 0xFF);
+  buf[3] = static_cast<uint8_t>((senderId >> 8) & 0xFF);
+  buf[4] = static_cast<uint8_t>(senderId & 0xFF);
+  buf[5] = static_cast<uint8_t>((clipId >> 8) & 0xFF);
+  buf[6] = static_cast<uint8_t>(clipId & 0xFF);
+  buf[7] = static_cast<uint8_t>(((hopCount & 0x0F) << 4) | (maxHops & 0x0F));
+  buf[8] = static_cast<uint8_t>((salt >> 24) & 0xFF);
+  buf[9] = static_cast<uint8_t>((salt >> 16) & 0xFF);
+  buf[10] = static_cast<uint8_t>((salt >> 8) & 0xFF);
+  buf[11] = static_cast<uint8_t>(salt & 0xFF);
+}
+
+int main() {
+  // 1. Dedup key ignores hopCount/maxHops (loop safety) but distinguishes packet type & salt
+  uint8_t p0[40], p1[40], pEnd[40];
+  makePacket(p0, sizeof(p0), 2, 1, 101, 0x1234, 7, 0, 3, 0x00000042);
+  makePacket(p1, sizeof(p1), 2, 1, 101, 0x1234, 7, 1, 3, 0x00000042);
+  makePacket(pEnd, sizeof(pEnd), 2, 2, 101, 0x1234, 7, 0, 3, 0x00000042);
+  assert(packetDedupKey(p0) == packetDedupKey(p1));
+  assert(packetDedupKey(p0) != packetDedupKey(pEnd));
+
+  // 2. DedupRing handles key 0 and evicts oldest after 64 unique entries
+  DedupRing<64> ring;
+  assert(ring.markSeenIfNew(0ULL) == true);
+  assert(ring.markSeenIfNew(0ULL) == false);
+  for (uint64_t i = 1; i < 64; ++i) {
+    assert(ring.markSeenIfNew(i) == true);
+  }
+  assert(ring.size() == 64);
+  assert(ring.markSeenIfNew(0ULL) == false);
+  // Inserting 65th unique key evicts slot 0 (key 0ULL)
+  assert(ring.markSeenIfNew(999ULL) == true);
+  assert(ring.markSeenIfNew(0ULL) == true);
+
+  // 3. BlindRelayEngine: rejects bad version, short packet, hopCount >= maxHops
+  BlindRelayEngine engine;
+  uint8_t badVer[40], tooShort[20], hopExhausted[40];
+  makePacket(badVer, sizeof(badVer), 1, 1, 101, 1, 1, 0, 2, 1);
+  makePacket(tooShort, sizeof(tooShort), 2, 1, 101, 1, 1, 0, 2, 2);
+  makePacket(hopExhausted, sizeof(hopExhausted), 2, 1, 101, 1, 1, 2, 2, 3);
+  assert(!engine.scheduleIfEligible(badVer, sizeof(badVer), 1000));
+  assert(!engine.scheduleIfEligible(tooShort, sizeof(tooShort), 1000));
+  assert(!engine.scheduleIfEligible(hopExhausted, sizeof(hopExhausted), 1000));
+
+  // 4. Local TX packets are marked seen and never self-relayed
+  uint8_t localTx[48];
+  makePacket(localTx, sizeof(localTx), 2, 1, 101, 0xCAFE, 9, 0, 2, 55);
+  engine.markLocalTx(localTx, sizeof(localTx));
+  assert(!engine.scheduleIfEligible(localTx, sizeof(localTx), 1000));
+
+  // 5. Multi-slot FIFO queue handles 4 back-to-back Opus frames without overwriting earlier slots
+  for (uint32_t i = 0; i < 4; ++i) {
+    uint8_t pkt[64];
+    makePacket(pkt, sizeof(pkt), 2, 1, 101, 0xA001, 12, 0, 3, 100 + i);
+    assert(engine.scheduleIfEligible(pkt, sizeof(pkt), 2000 + i));
+  }
+  assert(engine.pendingCount() == 4);
+
+  // Duplicate 1-hop copy of salt=100 must be rejected (loop prevention)
+  uint8_t dupHop1[64];
+  makePacket(dupHop1, sizeof(dupHop1), 2, 1, 101, 0xA001, 12, 1, 3, 100);
+  assert(!engine.scheduleIfEligible(dupHop1, sizeof(dupHop1), 2005));
+
+  // Pop all 4 after backoff expires and verify hopCount incremented 0 -> 1, maxHops preserved (3)
+  uint8_t out[240];
+  uint16_t outLen = 0;
+  int popped = 0;
+  while (engine.popDue(2100, out, &outLen)) {
+    assert(outLen == 64);
+    assert(((out[7] >> 4) & 0x0F) == 1);  // hopCount == 1
+    assert((out[7] & 0x0F) == 3);         // maxHops == 3
+    popped++;
+  }
+  assert(popped == 4);
+  assert(engine.relayedCount() == 4);
+  assert(engine.pendingCount() == 0);
+
+  // 6. BLE CONFIG parser: valid US915 SF7/500k +22dBm & SF10/250k, plus invalid band/SF rejection
+  BleRadioConfig cfg;
+  // 915000 kHz = 0x000DF638, SF7, BW 500 = 0x01F4, +22 dBm
+  const uint8_t cfgSf7[8] = {0x00, 0x0D, 0xF6, 0x38, 7, 0x01, 0xF4, 22};
+  assert(parseBleConfig(cfgSf7, sizeof(cfgSf7), &cfg));
+  assert(fabs(cfg.freqMhz - 915.0f) < 0.001f);
+  assert(cfg.sf == 7);
+  assert(fabs(cfg.bwKhz - 500.0f) < 0.001f);
+  assert(cfg.txDbm == 22);
+
+  // Out-of-band frequency (433 MHz) or bad SF (3) rejected
+  const uint8_t badFreq[8] = {0x00, 0x06, 0x9B, 0x68, 7, 0x01, 0xF4, 22};
+  const uint8_t badSf[8] = {0x00, 0x0D, 0xF6, 0x38, 3, 0x01, 0xF4, 22};
+  assert(!parseBleConfig(badFreq, sizeof(badFreq), &cfg));
+  assert(!parseBleConfig(badSf, sizeof(badSf), &cfg));
+
+  // 7. BLE RX notify framing: signed negative RSSI (-112 dBm) & negative SNR (-6.25 dB -> -25)
+  uint8_t notifyBuf[64];
+  const uint8_t sampleRaw[4] = {0x21, 0x00, 0x65, 0xAA};
+  size_t nLen = encodeBleRxNotify(-112, -6.25f, sampleRaw, sizeof(sampleRaw), notifyBuf, sizeof(notifyBuf));
+  assert(nLen == 7);
+  int16_t decodedRssi = static_cast<int16_t>((notifyBuf[0] << 8) | notifyBuf[1]);
+  int8_t decodedSnrQ = static_cast<int8_t>(notifyBuf[2]);
+  assert(decodedRssi == -112);
+  assert(decodedSnrQ == -25);
+  assert(memcmp(notifyBuf + 3, sampleRaw, sizeof(sampleRaw)) == 0);
+
+  // 8. Encrypted GPS BEACON (type=4, 44B) & 2x resilient LOCATION_PIN (type=6, 56B) blind-relay pass-through
+  uint8_t gpsBeacon[44], pinTx1[56], pinTx2[56];
+  makePacket(gpsBeacon, sizeof(gpsBeacon), 2, YODEL_PKT_BEACON, 101, 0xA001, 0, 0, 2, 7001);
+  makePacket(pinTx1, sizeof(pinTx1), 2, YODEL_PKT_LOCATION_PIN, 101, 0xA001, 42, 0, 3, 7002);
+  makePacket(pinTx2, sizeof(pinTx2), 2, YODEL_PKT_LOCATION_PIN, 101, 0xA001, 42, 0, 3, 7003);
+  assert(engine.scheduleIfEligible(gpsBeacon, sizeof(gpsBeacon), 5000));
+  assert(engine.scheduleIfEligible(pinTx1, sizeof(pinTx1), 5005));
+  assert(engine.scheduleIfEligible(pinTx2, sizeof(pinTx2), 5045));
+  assert(engine.pendingCount() == 3);
+  // Echo of pinTx1 at hop=1 must be rejected by loop guard
+  uint8_t pinEcho[56];
+  memcpy(pinEcho, pinTx1, sizeof(pinTx1));
+  pinEcho[7] = static_cast<uint8_t>((1 << 4) | 3);
+  assert(!engine.scheduleIfEligible(pinEcho, sizeof(pinEcho), 5050));
+
+  // Verify control backoff (>=20 ms) holds at 5015 and pops all 3 cleanly by 5120 with ciphertext intact
+  assert(!engine.popDue(5015, out, &outLen));
+  int gpsPopped = 0;
+  while (engine.popDue(5120, out, &outLen)) {
+    const uint8_t t = out[0] & 0x0F;
+    assert(t == YODEL_PKT_BEACON || t == YODEL_PKT_LOCATION_PIN);
+    assert(((out[7] >> 4) & 0x0F) == 1);  // hopCount incremented 0 -> 1
+    // Ciphertext + GCM tag bytes [12..outLen) must remain untouched byte-for-byte
+    for (size_t k = 12; k < outLen; ++k) {
+      assert(out[k] == 0xAB);
+    }
+    gpsPopped++;
+  }
+  assert(gpsPopped == 3);
+
+  // 9. Rejects invalid packet types (0, 7, 15) and excessive maxHops (0, 15)
+  uint8_t badType0[40], badType7[40], badHops15[40];
+  makePacket(badType0, sizeof(badType0), 2, 0, 101, 1, 1, 0, 2, 8001);
+  makePacket(badType7, sizeof(badType7), 2, 7, 101, 1, 1, 0, 2, 8002);
+  makePacket(badHops15, sizeof(badHops15), 2, YODEL_PKT_LOCATION_PIN, 101, 1, 1, 0, 15, 8003);
+  assert(!engine.scheduleIfEligible(badType0, sizeof(badType0), 6000));
+  assert(!engine.scheduleIfEligible(badType7, sizeof(badType7), 6000));
+  assert(!engine.scheduleIfEligible(badHops15, sizeof(badHops15), 6000));
+
+  // 10. 32-bit millis() wraparound safety (0xFFFFFFFA -> 0x00000040)
+  uint8_t wrapPkt[48];
+  makePacket(wrapPkt, sizeof(wrapPkt), 2, YODEL_PKT_LOCATION_PIN, 101, 0xA001, 99, 0, 2, 9001);
+  assert(engine.scheduleIfEligible(wrapPkt, sizeof(wrapPkt), 0xFFFFFFFAU));
+  assert(!engine.popDue(0xFFFFFFFEU, out, &outLen));
+  assert(engine.popDue(0x00000040U, out, &outLen));
+  assert(outLen == sizeof(wrapPkt));
+  assert(((out[7] >> 4) & 0x0F) == 1);
+
+  // 11. USB-Serial RF Bridge: formatSerialRxLine & YTX round-trip
+  uint8_t serPkt[30];
+  makePacket(serPkt, sizeof(serPkt), 2, YODEL_PKT_BEACON, 101, 0xA001, 0, 0, 2, 0x778899AAU);
+  char rxLine[YODEL_SERIAL_LINE_MAX];
+  size_t rxLen = formatSerialRxLine(-82, 6.25f, serPkt, sizeof(serPkt), rxLine, sizeof(rxLine));
+  assert(rxLen > 0);
+  assert(strncmp(rxLine, "YRX,-82,25,", 11) == 0);
+  assert(rxLine[rxLen - 1] == '\n');
+
+  char ytxCmd[YODEL_SERIAL_LINE_MAX];
+  snprintf(ytxCmd, sizeof(ytxCmd), "YTX,%s", rxLine + 11);
+  SerialCommand parsedTx = parseSerialCommand(ytxCmd);
+  assert(parsedTx.kind == SerialCmdKind::TX_PACKET);
+  assert(parsedTx.packetLen == sizeof(serPkt));
+  assert(memcmp(parsedTx.packet, serPkt, sizeof(serPkt)) == 0);
+
+  // 12. USB-Serial RF Bridge: YCFG, YRELAY, YSTAT parsing & validation
+  SerialCommand parsedCfg = parseSerialCommand("YCFG,915000,10,250,22");
+  assert(parsedCfg.kind == SerialCmdKind::SET_CONFIG);
+  assert(fabsf(parsedCfg.config.freqMhz - 915.0f) < 0.01f);
+  assert(parsedCfg.config.sf == 10);
+  assert(fabsf(parsedCfg.config.bwKhz - 250.0f) < 0.01f);
+  assert(parsedCfg.config.txDbm == 22);
+
+  SerialCommand parsedRelayOff = parseSerialCommand("YRELAY,0");
+  assert(parsedRelayOff.kind == SerialCmdKind::SET_RELAY);
+  assert(!parsedRelayOff.relayEnabled);
+
+  SerialCommand parsedStat = parseSerialCommand("YSTAT");
+  assert(parsedStat.kind == SerialCmdKind::GET_STAT);
+
+  // 13. USB-Serial RF Bridge rejects malformed hex, short packets, out-of-band freq, and unknown cmds
+  assert(parseSerialCommand("YTX,ABCD").kind == SerialCmdKind::INVALID);        // < 24B min
+  assert(parseSerialCommand("YTX,ZZZZZZZZ").kind == SerialCmdKind::INVALID);    // non-hex
+  assert(parseSerialCommand("YCFG,433000,7,500,22").kind == SerialCmdKind::INVALID);  // out-of-band
+  assert(parseSerialCommand("YRELAY,9").kind == SerialCmdKind::INVALID);
+  assert(parseSerialCommand("UNKNOWN,1").kind == SerialCmdKind::INVALID);
+
+  printf("T1000E_FIRMWARE_HOST_TEST PASS (13/13 suites: dedup, ring64, relay4-fifo, loop-guard, ble-cfg, ble-rx, gps-beacon, location-pin, pkt-validation, millis-wrap, serial-rx-tx, serial-cfg-stat, serial-reject)\n");
+  return 0;
+}

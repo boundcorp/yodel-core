@@ -1,0 +1,27 @@
+# OS & Editors
+.DS_Store
+*.swp
+.idea/
+.vscode/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Node / Frontend / Mobile
+node_modules/
+frontend/dist/
+mobile/.expo/
+mobile/android/
+mobile/ios/
+
+# PlatformIO / Firmware
+firmware/t1000e/.pio/
+
+# Pebble
+pebble/build/
+
+# Logs & scratch
+*.log
+/tmp/
