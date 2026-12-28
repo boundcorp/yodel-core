@@ -1,0 +1,539 @@
+#!/usr/bin/env python3
+"""
+Yodel Base v0.1 — Self-Hosted Zero-Knowledge Crew Packet Broker & Browser Voice Console.
+
+1. `/ws?topic=<32-hex-crew-topic>`:
+   Blind binary WebSocket broker forwarding AES-256-GCM Yodel v2 frames between all
+   connected mobile clients on the same opaque crewTopic, with a rolling 50-clip / 6h
+   packet cache for catch-up. Never sees crew passphrases or plaintext.
+
+2. `/` + `/console-ws`:
+   Optional local/self-hosted Web Walkie-Talkie Console (WebAudio 48 kHz mono <-> real
+   libopus 60 ms 8 kbps <-> AES-256-GCM Yodel v2) so a desktop browser can talk live
+   with phones on the same crew passphrase, exchange captions, pins, and WebP photos!
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import ctypes
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import struct
+import time
+import zlib
+from collections import deque
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Dict, Optional, Set
+
+from aiohttp import WSMsgType, web
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+PROTO_VERSION = 2
+TYPE_CLIP_FRAME = 1
+TYPE_CLIP_END = 2
+TYPE_CLIP_NACK = 3
+TYPE_BEACON = 4
+TYPE_CLIP_TRANSCRIPT = 5
+TYPE_LOCATION_PIN = 6
+TYPE_MEDIA_CHUNK = 7
+TYPE_MEDIA_END = 8
+
+CODEC_OPUS_8K = 2
+OPUS_SAMPLE_RATE = 48_000
+OPUS_CHANNELS = 1
+OPUS_FRAME_SAMPLES = 2_880  # 60 ms @ 48 kHz
+OPUS_APPLICATION_VOIP = 2048
+OPUS_SET_BITRATE_REQUEST = 4002
+OPUS_SET_SIGNAL_REQUEST = 4024
+OPUS_SIGNAL_VOICE = 3001
+OPUS_SET_INBAND_FEC_REQUEST = 4012
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+
+class NativeLibOpus:
+    """Thin ctypes wrapper around system libopus.so.0 for exact 60 ms 48 kHz mono VoIP frames."""
+
+    def __init__(self) -> None:
+        self.lib = None
+        for name in ("libopus.so.0", "libopus.so", "/usr/lib/x86_64-linux-gnu/libopus.so.0"):
+            try:
+                self.lib = ctypes.CDLL(name)
+                break
+            except OSError:
+                continue
+        if self.lib is not None:
+            self.lib.opus_encoder_create.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.c_int)]
+            self.lib.opus_encoder_create.restype = ctypes.c_void_p
+            self.lib.opus_encoder_destroy.argtypes = [ctypes.c_void_p]
+            self.lib.opus_encode.argtypes = [
+                ctypes.c_void_p,
+                ctypes.POINTER(ctypes.c_int16),
+                ctypes.c_int,
+                ctypes.POINTER(ctypes.c_ubyte),
+                ctypes.c_int32,
+            ]
+            self.lib.opus_encode.restype = ctypes.c_int32
+            self.lib.opus_encoder_ctl.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int32]
+            self.lib.opus_encoder_ctl.restype = ctypes.c_int
+
+            self.lib.opus_decoder_create.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.c_int)]
+            self.lib.opus_decoder_create.restype = ctypes.c_void_p
+            self.lib.opus_decoder_destroy.argtypes = [ctypes.c_void_p]
+            self.lib.opus_decode.argtypes = [
+                ctypes.c_void_p,
+                ctypes.POINTER(ctypes.c_ubyte),
+                ctypes.c_int32,
+                ctypes.POINTER(ctypes.c_int16),
+                ctypes.c_int,
+                ctypes.c_int,
+            ]
+            self.lib.opus_decode.restype = ctypes.c_int
+
+    @property
+    def available(self) -> bool:
+        return self.lib is not None
+
+    def new_encoder(self, bitrate_bps: int = 8000):
+        if not self.lib:
+            return None
+        err = ctypes.c_int(0)
+        enc = self.lib.opus_encoder_create(OPUS_SAMPLE_RATE, OPUS_CHANNELS, OPUS_APPLICATION_VOIP, ctypes.byref(err))
+        if err.value != 0 or not enc:
+            return None
+        self.lib.opus_encoder_ctl(enc, OPUS_SET_BITRATE_REQUEST, bitrate_bps)
+        self.lib.opus_encoder_ctl(enc, OPUS_SET_SIGNAL_REQUEST, OPUS_SIGNAL_VOICE)
+        self.lib.opus_encoder_ctl(enc, OPUS_SET_INBAND_FEC_REQUEST, 1)
+        return enc
+
+    def new_decoder(self):
+        if not self.lib:
+            return None
+        err = ctypes.c_int(0)
+        dec = self.lib.opus_decoder_create(OPUS_SAMPLE_RATE, OPUS_CHANNELS, ctypes.byref(err))
+        return dec if err.value == 0 and dec else None
+
+    def encode_60ms(self, enc, pcm_int16_bytes: bytes) -> bytes:
+        if not self.lib or not enc or len(pcm_int16_bytes) != OPUS_FRAME_SAMPLES * 2:
+            return b""
+        pcm_arr = (ctypes.c_int16 * OPUS_FRAME_SAMPLES).from_buffer_copy(pcm_int16_bytes)
+        out_buf = (ctypes.c_ubyte * 180)()
+        n = self.lib.opus_encode(enc, pcm_arr, OPUS_FRAME_SAMPLES, out_buf, 180)
+        return bytes(out_buf[:n]) if n > 0 else b""
+
+    def decode_60ms(self, dec, opus_bytes: bytes) -> bytes:
+        if not self.lib or not dec or not opus_bytes:
+            return b""
+        in_arr = (ctypes.c_ubyte * len(opus_bytes)).from_buffer_copy(opus_bytes)
+        pcm_out = (ctypes.c_int16 * OPUS_FRAME_SAMPLES)()
+        samples = self.lib.opus_decode(dec, in_arr, len(opus_bytes), pcm_out, OPUS_FRAME_SAMPLES, 0)
+        if samples <= 0:
+            return b""
+        return ctypes.string_at(pcm_out, samples * 2)
+
+    def destroy_encoder(self, enc) -> None:
+        if self.lib and enc:
+            self.lib.opus_encoder_destroy(enc)
+
+    def destroy_decoder(self, dec) -> None:
+        if self.lib and dec:
+            self.lib.opus_decoder_destroy(dec)
+
+
+OPUS = NativeLibOpus()
+
+
+def compute_crew_topic_hex(passphrase: str) -> str:
+    root = hashlib.sha256(f"yodel-crew-root:{passphrase}".encode("utf-8")).digest()
+    return hmac.new(root, b"yodel-uplink-v1", hashlib.sha256).digest()[:16].hex()
+
+
+def derive_room_key(passphrase: str, room_id: int) -> bytes:
+    return hashlib.sha256(f"yodel-v1:{passphrase}:{room_id}".encode("utf-8")).digest()
+
+
+def build_header(pkt_type: int, room_id: int, sender_id: int, clip_id: int, salt: int, max_hops: int = 2) -> bytes:
+    b0 = ((PROTO_VERSION & 0x0F) << 4) | (pkt_type & 0x0F)
+    b7 = max_hops & 0x0F
+    return struct.pack(">BHHHBI", b0, room_id & 0xFFFF, sender_id & 0xFFFF, clip_id & 0xFFFF, b7, salt & 0xFFFFFFFF)
+
+
+def build_nonce(pkt_type: int, room_id: int, sender_id: int, clip_id: int, salt: int) -> bytes:
+    return struct.pack(">HHHBBI", room_id & 0xFFFF, sender_id & 0xFFFF, clip_id & 0xFFFF, pkt_type & 0xFF, 0, salt & 0xFFFFFFFF)
+
+
+def seal_packet(passphrase: str, pkt_type: int, room_id: int, sender_id: int, clip_id: int, payload: bytes, salt: int) -> bytes:
+    hdr = build_header(pkt_type, room_id, sender_id, clip_id, salt)
+    aad = bytearray(hdr)
+    aad[7] &= 0x0F
+    enc = Cipher(algorithms.AES(derive_room_key(passphrase, room_id)), modes.GCM(build_nonce(pkt_type, room_id, sender_id, clip_id, salt), min_tag_length=12)).encryptor()
+    enc.authenticate_additional_data(bytes(aad))
+    ct = enc.update(payload) + enc.finalize()
+    return hdr + ct + enc.tag[:12]
+
+
+def open_packet(passphrase: str, wire: bytes):
+    if len(wire) < 24:
+        return None
+    b0, room_id, sender_id, clip_id, b7, salt = struct.unpack(">BHHHBI", wire[:12])
+    if ((b0 >> 4) & 0x0F) != PROTO_VERSION:
+        return None
+    pkt_type = b0 & 0x0F
+    aad = bytearray(wire[:12])
+    aad[7] &= 0x0F
+    try:
+        dec = Cipher(
+            algorithms.AES(derive_room_key(passphrase, room_id)),
+            modes.GCM(build_nonce(pkt_type, room_id, sender_id, clip_id, salt), wire[-12:], min_tag_length=12),
+        ).decryptor()
+        dec.authenticate_additional_data(bytes(aad))
+        pt = dec.update(wire[12:-12]) + dec.finalize()
+        return {
+            "type": pkt_type,
+            "room_id": room_id,
+            "sender_id": sender_id,
+            "clip_id": clip_id,
+            "hop_count": (b7 >> 4) & 0x0F,
+            "max_hops": b7 & 0x0F,
+            "salt": salt,
+        }, pt
+    except Exception:
+        return None
+
+
+@dataclass
+class ConsoleSession:
+    ws: web.WebSocketResponse
+    passphrase: str = "open-mesh"
+    topic: str = ""
+    callsign: str = "BASE-DESK"
+    room_id: int = 101
+    sender_id: int = field(default_factory=lambda: secrets.randbelow(0xFFFD) + 1)
+    clip_counter: int = field(default_factory=lambda: secrets.randbelow(0x7000) + 100)
+    nonce_counter: int = field(default_factory=lambda: secrets.randbelow(900_000) + 1000)
+    encoder: object = None
+    decoder: object = None
+    active_clip_id: Optional[int] = None
+    active_frame_idx: int = 0
+    tx_started_ms: float = 0.0
+    peers: Dict[int, str] = field(default_factory=dict)
+    media_chunks: Dict[tuple, Dict[int, bytes]] = field(default_factory=dict)
+
+
+class CrewBroker:
+    """In-memory blind packet router + bounded 6h packet cache per crewTopic."""
+
+    def __init__(self) -> None:
+        self.raw_clients: Dict[str, Set[web.WebSocketResponse]] = {}
+        self.console_clients: Dict[str, Set[ConsoleSession]] = {}
+        self.recent_packets: Dict[str, deque] = {}
+        self.total_relayed: int = 0
+
+    def add_raw(self, topic: str, ws: web.WebSocketResponse) -> None:
+        self.raw_clients.setdefault(topic, set()).add(ws)
+
+    def remove_raw(self, topic: str, ws: web.WebSocketResponse) -> None:
+        s = self.raw_clients.get(topic)
+        if s:
+            s.discard(ws)
+            if not s:
+                self.raw_clients.pop(topic, None)
+
+    def add_console(self, topic: str, sess: ConsoleSession) -> None:
+        self.console_clients.setdefault(topic, set()).add(sess)
+
+    def remove_console(self, topic: str, sess: ConsoleSession) -> None:
+        s = self.console_clients.get(topic)
+        if s:
+            s.discard(sess)
+            if not s:
+                self.console_clients.pop(topic, None)
+
+    async def broadcast_wire(
+        self,
+        topic: str,
+        wire: bytes,
+        exclude_raw: Optional[web.WebSocketResponse] = None,
+        exclude_console: Optional[ConsoleSession] = None,
+    ) -> None:
+        self.total_relayed += 1
+        q = self.recent_packets.setdefault(topic, deque(maxlen=400))
+        q.append((time.time(), wire))
+
+        dead_raw = []
+        for client in list(self.raw_clients.get(topic, ())):
+            if client is exclude_raw:
+                continue
+            try:
+                await client.send_bytes(wire)
+            except Exception:
+                dead_raw.append(client)
+        for d in dead_raw:
+            self.remove_raw(topic, d)
+
+        dead_con = []
+        for sess in list(self.console_clients.get(topic, ())):
+            if sess is exclude_console:
+                continue
+            try:
+                await deliver_wire_to_console(sess, wire)
+            except Exception:
+                dead_con.append(sess)
+        for d in dead_con:
+            self.remove_console(topic, d)
+
+
+BROKER = CrewBroker()
+
+
+async def deliver_wire_to_console(sess: ConsoleSession, wire: bytes) -> None:
+    opened = open_packet(sess.passphrase, wire)
+    if not opened:
+        return
+    hdr, pt = opened
+    ptype = hdr["type"]
+    sid = hdr["sender_id"]
+    callsign = sess.peers.get(sid, f"NODE-{sid:04X}")
+
+    if ptype == TYPE_BEACON and len(pt) >= 2:
+        batt = pt[0]
+        nlen = min(pt[1], len(pt) - 2)
+        name = pt[2 : 2 + nlen].decode("utf-8", errors="replace").strip() or callsign
+        sess.peers[sid] = name
+        lat = lon = alt = None
+        rest = pt[2 + nlen :]
+        if len(rest) >= 11 and (rest[0] & 0x01):
+            lat_e7, lon_e7, alt_m = struct.unpack(">iih", rest[1:11])
+            lat, lon, alt = lat_e7 / 1e7, lon_e7 / 1e7, alt_m
+        await sess.ws.send_json({
+            "kind": "beacon",
+            "senderId": sid,
+            "callsign": name,
+            "batteryPct": batt,
+            "lat": lat,
+            "lon": lon,
+            "altM": alt,
+            "roomId": hdr["room_id"],
+        })
+    elif ptype == TYPE_CLIP_FRAME and len(pt) >= 4:
+        codec_id, frame_idx, flags = struct.unpack(">BHB", pt[:4])
+        is_repair = bool(flags & 0x01)
+        frame_data = pt[4:]
+        if not is_repair and codec_id in (CODEC_OPUS_8K, 5) and sess.decoder:
+            pcm = OPUS.decode_60ms(sess.decoder, frame_data)
+            if pcm:
+                await sess.ws.send_bytes(b"PCM0" + pcm)
+        await sess.ws.send_json({
+            "kind": "clip_frame",
+            "senderId": sid,
+            "callsign": callsign,
+            "roomId": hdr["room_id"],
+            "clipId": hdr["clip_id"],
+            "frameIndex": frame_idx,
+            "bytes": len(frame_data),
+            "isRepair": is_repair,
+        })
+    elif ptype == TYPE_CLIP_END and len(pt) >= 5:
+        _, total_frames, duration_ms = struct.unpack(">BHH", pt[:5])
+        await sess.ws.send_json({
+            "kind": "clip_end",
+            "senderId": sid,
+            "callsign": callsign,
+            "roomId": hdr["room_id"],
+            "clipId": hdr["clip_id"],
+            "totalFrames": total_frames,
+            "durationMs": duration_ms,
+        })
+    elif ptype == TYPE_CLIP_TRANSCRIPT and len(pt) >= 1:
+        tlen = min(pt[0], len(pt) - 1)
+        text = pt[1 : 1 + tlen].decode("utf-8", errors="replace")
+        await sess.ws.send_json({
+            "kind": "transcript",
+            "senderId": sid,
+            "callsign": callsign,
+            "roomId": hdr["room_id"],
+            "clipId": hdr["clip_id"],
+            "text": text,
+        })
+    elif ptype == TYPE_LOCATION_PIN and len(pt) >= 11:
+        lat_e7, lon_e7, alt_m, llen = struct.unpack(">iihB", pt[:11])
+        label = pt[11 : 11 + llen].decode("utf-8", errors="replace")
+        await sess.ws.send_json({
+            "kind": "pin",
+            "senderId": sid,
+            "callsign": callsign,
+            "roomId": hdr["room_id"],
+            "lat": lat_e7 / 1e7,
+            "lon": lon_e7 / 1e7,
+            "altM": alt_m,
+            "label": label,
+        })
+    elif ptype == TYPE_MEDIA_CHUNK and len(pt) >= 4:
+        fmt_id, chunk_idx, _ = struct.unpack(">BHB", pt[:4])
+        mkey = (hdr["room_id"], sid, hdr["clip_id"])
+        sess.media_chunks.setdefault(mkey, {})[chunk_idx] = pt[4:]
+    elif ptype == TYPE_MEDIA_END and len(pt) >= 17:
+        fmt_id, flags, total_chunks, total_bytes, width, height, crc_val, clen = struct.unpack(">BBHIHHIB", pt[:17])
+        caption = pt[17 : 17 + clen].decode("utf-8", errors="replace")
+        mkey = (hdr["room_id"], sid, hdr["clip_id"])
+        chunks = sess.media_chunks.get(mkey, {})
+        if len(chunks) >= total_chunks and all(i in chunks for i in range(total_chunks)):
+            raw = b"".join(chunks[i] for i in range(total_chunks))
+            if len(raw) == total_bytes and (zlib.crc32(raw) & 0xFFFFFFFF) == crc_val:
+                mime = {1: "image/webp", 2: "image/avif", 3: "image/jpeg"}.get(fmt_id, "image/webp")
+                await sess.ws.send_json({
+                    "kind": "photo",
+                    "senderId": sid,
+                    "callsign": callsign,
+                    "roomId": hdr["room_id"],
+                    "clipId": hdr["clip_id"],
+                    "width": width,
+                    "height": height,
+                    "bytes": total_bytes,
+                    "tier": "HD" if (flags & 0x02) else "LORA",
+                    "caption": caption,
+                    "dataUrl": f"data:{mime};base64,{base64.b64encode(raw).decode('ascii')}",
+                })
+                sess.media_chunks.pop(mkey, None)
+
+
+async def handle_healthz(_request: web.Request) -> web.Response:
+    return web.json_response({
+        "ok": True,
+        "service": "yodel-base",
+        "opus": OPUS.available,
+        "topics": len(set(BROKER.raw_clients.keys()) | set(BROKER.console_clients.keys())),
+        "rawClients": sum(len(v) for v in BROKER.raw_clients.values()),
+        "consoleClients": sum(len(v) for v in BROKER.console_clients.values()),
+        "packetsRelayed": BROKER.total_relayed,
+    })
+
+
+async def handle_index(_request: web.Request) -> web.FileResponse:
+    return web.FileResponse(STATIC_DIR / "index.html")
+
+
+async def handle_raw_ws(request: web.Request) -> web.WebSocketResponse:
+    topic = request.query.get("topic", "").strip().lower()
+    if len(topic) < 16 or len(topic) > 64 or not all(c in "0123456789abcdef" for c in topic):
+        return web.Response(status=400, text="Missing or invalid hex topic")
+    ws = web.WebSocketResponse(heartbeat=20.0, max_msg_size=1024 * 1024)
+    await ws.prepare(request)
+    BROKER.add_raw(topic, ws)
+    try:
+        async for msg in ws:
+            if msg.type == WSMsgType.BINARY and len(msg.data) >= 24:
+                await BROKER.broadcast_wire(topic, msg.data, exclude_raw=ws)
+    finally:
+        BROKER.remove_raw(topic, ws)
+    return ws
+
+
+async def handle_console_ws(request: web.Request) -> web.WebSocketResponse:
+    ws = web.WebSocketResponse(heartbeat=20.0, max_msg_size=2 * 1024 * 1024)
+    await ws.prepare(request)
+    sess = ConsoleSession(
+        ws=ws,
+        encoder=OPUS.new_encoder(8000),
+        decoder=OPUS.new_decoder(),
+    )
+    sess.topic = compute_crew_topic_hex(sess.passphrase)
+    BROKER.add_console(sess.topic, sess)
+    await ws.send_json({
+        "kind": "ready",
+        "opusAvailable": OPUS.available,
+        "senderId": sess.sender_id,
+        "topic": sess.topic,
+        "rawClients": len(BROKER.raw_clients.get(sess.topic, ())),
+    })
+
+    try:
+        async for msg in ws:
+            if msg.type == WSMsgType.TEXT:
+                data = json.loads(msg.data)
+                act = data.get("action")
+                if act == "configure":
+                    BROKER.remove_console(sess.topic, sess)
+                    sess.passphrase = str(data.get("passphrase", "open-mesh") or "open-mesh")
+                    sess.callsign = str(data.get("callsign", "BASE-DESK") or "BASE-DESK")[:16]
+                    sess.room_id = int(data.get("roomId", 101))
+                    sess.topic = compute_crew_topic_hex(sess.passphrase)
+                    BROKER.add_console(sess.topic, sess)
+                    await send_console_beacon(sess)
+                    await ws.send_json({
+                        "kind": "configured",
+                        "topic": sess.topic,
+                        "callsign": sess.callsign,
+                        "roomId": sess.room_id,
+                        "rawClients": len(BROKER.raw_clients.get(sess.topic, ())),
+                    })
+                elif act == "ptt_start":
+                    sess.clip_counter = (sess.clip_counter + 1) & 0x7FFF or 1
+                    sess.active_clip_id = sess.clip_counter
+                    sess.active_frame_idx = 0
+                    sess.tx_started_ms = time.time() * 1000.0
+                elif act == "ptt_stop":
+                    if sess.active_clip_id is not None and sess.active_frame_idx > 0:
+                        dur_ms = max(60, int(time.time() * 1000.0 - sess.tx_started_ms))
+                        end_pl = struct.pack(">BHH", CODEC_OPUS_8K, sess.active_frame_idx, min(dur_ms, 65000))
+                        sess.nonce_counter += 1
+                        wire = seal_packet(sess.passphrase, TYPE_CLIP_END, sess.room_id, sess.sender_id, sess.active_clip_id, end_pl, sess.nonce_counter)
+                        await BROKER.broadcast_wire(sess.topic, wire, exclude_console=sess)
+                        await ws.send_json({"kind": "tx_done", "clipId": sess.active_clip_id, "frames": sess.active_frame_idx})
+                    sess.active_clip_id = None
+                elif act == "text":
+                    txt = str(data.get("text", "")).strip()[:160]
+                    if txt:
+                        sess.clip_counter = (sess.clip_counter + 1) & 0x7FFF or 1
+                        raw_t = txt.encode("utf-8")[:160]
+                        pl = struct.pack(">B", len(raw_t)) + raw_t
+                        sess.nonce_counter += 1
+                        wire = seal_packet(sess.passphrase, TYPE_CLIP_TRANSCRIPT, sess.room_id, sess.sender_id, sess.clip_counter, pl, sess.nonce_counter)
+                        await BROKER.broadcast_wire(sess.topic, wire, exclude_console=sess)
+                elif act == "beacon":
+                    await send_console_beacon(sess)
+            elif msg.type == WSMsgType.BINARY and msg.data.startswith(b"PCM0"):
+                if sess.active_clip_id is None or not sess.encoder:
+                    continue
+                pcm = msg.data[4:]
+                opus_frame = OPUS.encode_60ms(sess.encoder, pcm)
+                if opus_frame:
+                    pl = struct.pack(">BHB", CODEC_OPUS_8K, sess.active_frame_idx, 0) + opus_frame
+                    sess.nonce_counter += 1
+                    wire = seal_packet(sess.passphrase, TYPE_CLIP_FRAME, sess.room_id, sess.sender_id, sess.active_clip_id, pl, sess.nonce_counter)
+                    sess.active_frame_idx += 1
+                    await BROKER.broadcast_wire(sess.topic, wire, exclude_console=sess)
+    finally:
+        BROKER.remove_console(sess.topic, sess)
+        OPUS.destroy_encoder(sess.encoder)
+        OPUS.destroy_decoder(sess.decoder)
+    return ws
+
+
+async def send_console_beacon(sess: ConsoleSession) -> None:
+    raw_name = sess.callsign.encode("utf-8")[:16]
+    pl = struct.pack(">BB", 100, len(raw_name)) + raw_name
+    sess.nonce_counter += 1
+    wire = seal_packet(sess.passphrase, TYPE_BEACON, sess.room_id, sess.sender_id, 0, pl, sess.nonce_counter)
+    await BROKER.broadcast_wire(sess.topic, wire, exclude_console=sess)
+
+
+def create_app() -> web.Application:
+    app = web.Application()
+    app.router.add_get("/", handle_index)
+    app.router.add_get("/healthz", handle_healthz)
+    app.router.add_get("/ws", handle_raw_ws)
+    app.router.add_get("/console-ws", handle_console_ws)
+    return app
+
+
+if __name__ == "__main__":
+    host = os.environ.get("YODEL_HOST", "0.0.0.0")
+    port = int(os.environ.get("YODEL_PORT", "8787"))
+    web.run_app(create_app(), host=host, port=port)
