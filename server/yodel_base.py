@@ -207,7 +207,7 @@ def open_packet(passphrase: str, wire: bytes):
         return None
 
 
-@dataclass
+@dataclass(eq=False)
 class ConsoleSession:
     ws: web.WebSocketResponse
     passphrase: str = "open-mesh"
