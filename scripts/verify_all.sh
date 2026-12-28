@@ -107,7 +107,21 @@ pin_wire = ps.seal_packet("open-mesh", ps.TYPE_LOCATION_PIN, 101, 0xA001, 4101, 
 assert ps.open_packet("wrong-key", pin_wire) is None
 opened_pin = ps.open_packet("open-mesh", pin_wire)
 assert opened_pin is not None and opened_pin[1] == pin_pl
-print("PYTHON_PROTOCOL_CRYPTO_TEST PASS (BEACON+GPS blind-relay + LOCATION_PIN + wrong-key reject)")
+
+import zlib
+img_bytes = b"RIFF\x18\x00\x00\x00WEBPVP8 " + b"\xAB" * 160
+mc_pl = ps.encode_media_chunk(ps.MEDIA_FMT_WEBP, 0, img_bytes[:180], is_repair=False, is_full_res=False)
+mc_wire = bytearray(ps.seal_packet("open-mesh", ps.TYPE_MEDIA_CHUNK, 101, 0xA001, 5001, mc_pl, salt=79, hop_count=0, max_hops=2))
+assert len(mc_wire) <= 220
+mc_wire[7] = (1 << 4) | (mc_wire[7] & 0x0F)
+opened_mc = ps.open_packet("open-mesh", bytes(mc_wire))
+assert opened_mc is not None and opened_mc[0]["hop_count"] == 1 and opened_mc[1] == mc_pl
+
+me_pl = ps.encode_media_end(ps.MEDIA_FMT_WEBP, 1, len(img_bytes), 360, 270, zlib.crc32(img_bytes) & 0xFFFFFFFF, "Trail fork")
+me_wire = ps.seal_packet("open-mesh", ps.TYPE_MEDIA_END, 101, 0xA001, 5001, me_pl, salt=80, hop_count=0, max_hops=2)
+opened_me = ps.open_packet("open-mesh", me_wire)
+assert opened_me is not None and opened_me[1] == me_pl
+print("PYTHON_PROTOCOL_CRYPTO_TEST PASS (BEACON+GPS + LOCATION_PIN + MEDIA_CHUNK/END blind-relay + wrong-key reject)")
 PY
 
 if [[ "$BUILD_UF2" -eq 1 ]]; then

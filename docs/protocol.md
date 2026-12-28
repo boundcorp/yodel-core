@@ -39,6 +39,10 @@ Yodel eliminates the "Live vs Async" mode switch. **Every utterance streams live
    * Transmitted **2× (40 ms apart)** after `CLIP_END` (~94% survival at 25% RF packet loss) so receivers attach searchable captions to the Verified Voice Feed card AND push a live wrist caption to paired Pebble watches (`KEY_CAPTION_TEXT = 10005`, 256 B inbox).
 6. **`LOCATION_PIN` (`type=6`):** `[4B latE7 int32 BE][4B lonE7 int32 BE][2B altM int16 BE][1B labelLen (<=32)][UTF-8 label]`
    * Encrypted crew rally / meeting-point pin broadcast **2× (40 ms apart)** across rooms (same crew passphrase) so teammates see the waypoint immediately on the offline Crew Map widget.
+7. **`MEDIA_CHUNK` (`type=7`):** `[1B formatId (1=WEBP, 2=AVIF, 3=JPEG)][2B chunkIndex uint16 BE][1B flags (bit0=isRepair, bit1=isFullResTier)][<=180B chunkData]`
+   * Chunked encrypted progressive image frame (`<= 208 B` total wire on LoRa). Hard LoRa caps: **`<= 5 KB` (`SF7/500k`)**, **`<= 2 KB` (`SF10/250k`)**, strictly **blocked in Meshtastic Text-Only Mode (`mtxt=true`)**, and **preempted immediately** by any live PTT voice frame (`CLIP_FRAME`). Full-resolution images (`<= 512 KB`, `bit1=1`) traverse Cell/Wi-Fi IP uplink only and seamlessly upgrade an existing LoRa preview in-place under the same `(senderId, clipId)`.
+8. **`MEDIA_END` (`type=8`):** `[1B formatId][1B flags (bit1=isFullResTier)][2B totalChunks uint16 BE][4B totalBytes uint32 BE][2B width uint16 BE][2B height uint16 BE][4B crc32 uint32 BE][1B captionLen (<=96)][UTF-8 caption]`
+   * Transmitted **2× (40 ms apart)** on RF so receivers verify IEEE CRC-32 and selectively request missing chunks using the exact same `CLIP_NACK` bitmask + swarm repair cache.
 
 ## 2b. Offline QR Crew Sync URI (`yodel://crew/v1`)
 To pair a whole crew offline without typing passphrases or channel lists, Yodel encodes a compact base64url JSON bundle into a scannable QR code:

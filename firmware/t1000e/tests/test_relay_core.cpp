@@ -155,13 +155,13 @@ int main() {
   }
   assert(gpsPopped == 3);
 
-  // 9. Rejects invalid packet types (0, 7, 15) and excessive maxHops (0, 15)
-  uint8_t badType0[40], badType7[40], badHops15[40];
+  // 9. Rejects invalid packet types (0, 9, 15) and excessive maxHops (0, 15)
+  uint8_t badType0[40], badType9[40], badHops15[40];
   makePacket(badType0, sizeof(badType0), 2, 0, 101, 1, 1, 0, 2, 8001);
-  makePacket(badType7, sizeof(badType7), 2, 7, 101, 1, 1, 0, 2, 8002);
+  makePacket(badType9, sizeof(badType9), 2, 9, 101, 1, 1, 0, 2, 8002);
   makePacket(badHops15, sizeof(badHops15), 2, YODEL_PKT_LOCATION_PIN, 101, 1, 1, 0, 15, 8003);
   assert(!engine.scheduleIfEligible(badType0, sizeof(badType0), 6000));
-  assert(!engine.scheduleIfEligible(badType7, sizeof(badType7), 6000));
+  assert(!engine.scheduleIfEligible(badType9, sizeof(badType9), 6000));
   assert(!engine.scheduleIfEligible(badHops15, sizeof(badHops15), 6000));
 
   // 10. 32-bit millis() wraparound safety (0xFFFFFFFA -> 0x00000040)
@@ -256,6 +256,32 @@ int main() {
   assert(fabsf(decodedCfg.bwKhz - 250.0f) < 0.01f);
   assert(decodedCfg.txDbm == 20);
 
-  printf("T1000E_FIRMWARE_HOST_TEST PASS (15/15 suites: dedup, ring64, relay4-fifo, loop-guard, ble-cfg, ble-rx, gps-beacon, location-pin, pkt-validation, millis-wrap, serial-rx-tx, serial-cfg-stat, serial-reject, tx-ring-fifo, cfg-roundtrip)\n");
+  // 16. MEDIA_CHUNK (type=7) & MEDIA_END (type=8) blind-relay ciphertext intact + wider backoff
+  {
+    BlindRelayEngine mediaRelay;
+    uint8_t mChunk[208];
+    makePacket(mChunk, sizeof(mChunk), 2, YODEL_PKT_MEDIA_CHUNK, 101, 0xA001, 777, 0, 2, 9101);
+    uint8_t mEnd[64];
+    makePacket(mEnd, sizeof(mEnd), 2, YODEL_PKT_MEDIA_END, 101, 0xA001, 777, 0, 2, 9102);
+
+    assert(isValidPacketType(YODEL_PKT_MEDIA_CHUNK));
+    assert(isValidPacketType(YODEL_PKT_MEDIA_END));
+    assert(!isValidPacketType(9));
+    assert(mediaRelay.scheduleIfEligible(mChunk, sizeof(mChunk), 5000));
+    assert(mediaRelay.scheduleIfEligible(mEnd, sizeof(mEnd), 5000));
+    // Must not fire before minimum 35ms media backoff (yielding to live voice)
+    uint8_t outMedia[YODEL_MAX_PACKET_LEN];
+    uint16_t outMediaLen = 0;
+    assert(!mediaRelay.popDue(5025, outMedia, &outMediaLen));
+    assert(mediaRelay.popDue(5100, outMedia, &outMediaLen));
+    assert(outMediaLen == sizeof(mChunk));
+    assert(((outMedia[7] >> 4) & 0x0F) == 1);
+    assert(memcmp(outMedia + 12, mChunk + 12, sizeof(mChunk) - 12) == 0);
+    assert(mediaRelay.popDue(5100, outMedia, &outMediaLen));
+    assert(outMediaLen == sizeof(mEnd));
+    assert(((outMedia[7] >> 4) & 0x0F) == 1);
+  }
+
+  printf("T1000E_FIRMWARE_HOST_TEST PASS (16/16 suites: dedup, ring64, relay4-fifo, loop-guard, ble-cfg, ble-rx, gps-beacon, location-pin, pkt-validation, millis-wrap, serial-rx-tx, serial-cfg-stat, serial-reject, tx-ring-fifo, cfg-roundtrip, media-relay)\n");
   return 0;
 }

@@ -29,10 +29,16 @@ TYPE_CLIP_NACK = 3
 TYPE_BEACON = 4
 TYPE_CLIP_TRANSCRIPT = 5
 TYPE_LOCATION_PIN = 6
+TYPE_MEDIA_CHUNK = 7
+TYPE_MEDIA_END = 8
+
+MEDIA_FMT_WEBP = 1
+MEDIA_FMT_AVIF = 2
+MEDIA_FMT_JPEG = 3
 
 CODEC_OPUS_8K = 2
-# RFC 6716 valid 60 ms WB mono Opus DTX/comfort frame (config=15, s=0, c=0 -> 0x78)
-OPUS_SILENCE_60MS = bytes([0x78, 0x00, 0x00])
+# RFC 6716 valid 60 ms WB SILK mono Opus silence frame (config=11, s=0, c=0 -> 0x58)
+OPUS_SILENCE_60MS = bytes([0x58, 0x00, 0x00])
 
 
 def derive_key(passphrase: str, room_id: int) -> bytes:
@@ -177,6 +183,45 @@ def encode_clip_end(codec_id: int, total_frames: int, duration_ms: int) -> bytes
 def encode_transcript(text: str) -> bytes:
     raw = text.encode("utf-8")[:160]
     return struct.pack(">B", len(raw)) + raw
+
+
+def encode_media_chunk(
+    fmt: int,
+    chunk_idx: int,
+    data: bytes,
+    is_repair: bool = False,
+    is_full_res: bool = False,
+) -> bytes:
+    flags = (1 if is_repair else 0) | (2 if is_full_res else 0)
+    return struct.pack(">BHB", fmt & 0xFF, chunk_idx & 0xFFFF, flags) + data
+
+
+def encode_media_end(
+    fmt: int,
+    total_chunks: int,
+    total_bytes: int,
+    width: int,
+    height: int,
+    crc32_val: int,
+    caption: str = "",
+    is_full_res: bool = False,
+) -> bytes:
+    flags = 2 if is_full_res else 0
+    cap = caption.encode("utf-8")[:96]
+    return (
+        struct.pack(
+            ">BBHIHHIB",
+            fmt & 0xFF,
+            flags,
+            total_chunks & 0xFFFF,
+            total_bytes & 0xFFFFFFFF,
+            width & 0xFFFF,
+            height & 0xFFFF,
+            crc32_val & 0xFFFFFFFF,
+            len(cap),
+        )
+        + cap
+    )
 
 
 def main():

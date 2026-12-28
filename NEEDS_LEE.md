@@ -30,6 +30,9 @@
 ---
 
 ## ✅ Resolved Decisions
+- **2026-12-28 (Dual-Tier Progressive Images — `MEDIA_CHUNK` / `MEDIA_END`):**
+  - Added encrypted progressive image support (`PacketType.MEDIA_CHUNK = 7`, `MEDIA_END = 8`, codec-agnostic `1=WEBP, 2=AVIF, 3=JPEG` with IEEE CRC-32 & selective `CLIP_NACK` repair).
+  - Hard LoRa size ceilings: **`<= 5 KB` on `SF7/500k`** (`<= 2 KB` on `SF10/250k`), blocked in Meshtastic Text-Only Mode (`mtxt=true`), lowest TX priority (immediately yields to live PTT); full-res tier (`<= 512 KB`, `isFullResTier=true`) rides IP uplink only and upgrades existing LoRa previews in-place.
 - **2026-12-28 (Q4-A, Q5-A, Q6-B):**
   - **Q4-A:** Keep mobile app lean with 1-tap Wi-Fi download for the `sherpa-onnx` offline ASR/wake pack (`SherpaModelPackManager`).
   - **Q5-A:** Keep opt-in **Hold Volume Down = PTT** when Yodel is foreground/active (alongside Pebble & T1000-E button).
