@@ -41,6 +41,7 @@
 
 ## ✅ Resolved Decisions
 - **2026-12-28 (Grill #1–#6 + Hybrid 5G Uplink):**
+  - **Offline Vector Map Tiles (Option 1):** Add `@maplibre/maplibre-react-native` + OpenFreeMap/Protomaps vector tiles + `OfflineManager` 1-tap region downloader alongside `MAP | RADAR` toggle (preserving our zero-tile SVG radar as fallback).
   - **Auto SF7 + CAD-Scanned SF10 Fallback:** Eliminate static manual crew SF7/SF10 profile choice — default `SF7/500k` RX with periodic LR1110 CAD peek on `SF10/250k` (~500 ms) + ~600 ms extended-preamble `SF10` TX for long-range captions, GPS/Pins, and bundled async clips.
   - **Repo split:** `boundcorp/yodel` (private `yodel-cloud`: `mobile/` Expo app + deferred SaaS Django backend) vs `yodel-chat/yodel-core` (PUBLIC open-source: `firmware/`, `pebble/`, `server/` self-hosted Yodel Base, `frontend/` GH Pages at `https://yodel-chat.github.io/yodel-core/`, `brand/`, `docs/`, `hardware-research/`, and RF bench `scripts/`).
   - **Hybrid 5G/Wi-Fi Uplink:** Enabled by default on mobile (`CompositeTransport` = active RF + `wss://` blind packet broker via opaque `crewTopic` HMAC, configurable `serverHost` per crew in `yodel://crew/v1`, optional off-grid RF-only) so real phones can chat immediately over 5G before T1000-Es arrive.

@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 
 import { ArqLiveDemo } from '../components/ArqLiveDemo';
+import { HeroMeshDiagram } from '../components/HeroMeshDiagram';
 import { assetUrl } from '../utils/assetUrl';
 
 const CODE_CLS = 'rounded bg-[var(--yodel-panel)] px-1.5 py-0.5 font-mono text-[0.88em] text-[var(--yodel-text)]';
@@ -97,11 +98,13 @@ export function HomePage({ daylight }: { daylight: boolean }) {
               </div>
               <div className="rounded-lg border border-[var(--yodel-border)] bg-[var(--yodel-surface)] p-2">
                 <div className="font-black text-[var(--yodel-beacon)]">1.29 ms</div>
-                <div className="text-[var(--yodel-text-secondary)]">DSP / 60ms</div>
+                <div className="text-[10px] text-[var(--yodel-text-secondary)]">DSP / 60ms</div>
               </div>
             </div>
           </div>
         </div>
+
+        <HeroMeshDiagram />
       </section>
 
       {/* Interactive Unified Yodel-ARQ Demo */}
