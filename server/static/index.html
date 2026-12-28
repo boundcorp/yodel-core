@@ -31,6 +31,12 @@
     .item-meta { font-family: ui-monospace, monospace; font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; }
     .item-body { margin-top: 5px; font-size: 14px; }
     .item img { margin-top: 8px; max-width: 100%; border-radius: 10px; border: 1px solid var(--border); }
+    .item-quote { margin-top: 6px; padding: 6px 10px; border-radius: 8px; background: rgba(56,189,248,0.08); border: 1px solid rgba(56,189,248,0.22); font-size: 13px; color: var(--text); }
+    .roster { display: flex; flex-wrap: wrap; gap: 8px; }
+    .peer { display: inline-flex; align-items: center; gap: 8px; padding: 7px 11px; border-radius: 10px; background: var(--bg); border: 1px solid var(--border); font-family: ui-monospace, monospace; font-size: 11px; }
+    .peer-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--live); box-shadow: 0 0 8px var(--live); }
+    .peer-meta { color: var(--muted); }
+    .replay-btn { margin-top: 8px; padding: 4px 10px; font-size: 11px; border-color: var(--live); color: var(--live); background: rgba(44,234,163,0.08); }
   </style>
 </head>
 <body>
@@ -79,6 +85,11 @@
     </div>
 
     <div class="card">
+      <div class="sub" style="margin-bottom:8px">ACTIVE CREW (LIVE BEACONS · UPDATED IN-PLACE)</div>
+      <div id="roster" class="roster"><span class="sub" style="color:var(--muted)">Waiting for crew beacons…</span></div>
+    </div>
+
+    <div class="card">
       <div class="sub" style="margin-bottom:10px">LIVE CREW FEED (VOICE · CAPTIONS · PHOTOS · PINS)</div>
       <div id="feed" class="feed"></div>
     </div>
@@ -87,6 +98,7 @@
 <script>
 const statusPill = document.getElementById('statusPill');
 const topicLabel = document.getElementById('topicLabel');
+const rosterEl = document.getElementById('roster');
 const feedEl = document.getElementById('feed');
 const pttBtn = document.getElementById('pttBtn');
 
@@ -98,20 +110,71 @@ let isTx = false;
 let pcmAccum = new Int16Array(0);
 let nextPlayTime = 0;
 
-function addFeedItem(title, body, out = false, imgUrl = null) {
+const peers = new Map();
+const clipCards = new Map();
+const seenTranscripts = new Set();
+let activeRxChunks = [];
+
+function renderRoster() {
+  if (peers.size === 0) {
+    rosterEl.innerHTML = '<span class="sub" style="color:var(--muted)">Waiting for crew beacons…</span>';
+    return;
+  }
+  const now = Date.now();
+  rosterEl.innerHTML = '';
+  for (const p of peers.values()) {
+    const ageSec = Math.max(0, Math.round((now - p.lastSeen) / 1000));
+    const el = document.createElement('div');
+    el.className = 'peer';
+    const gps = p.lat != null ? `${p.lat.toFixed(4)}, ${p.lon.toFixed(4)} (${p.altM}m)` : 'no GPS';
+    el.innerHTML = `<span class="peer-dot"></span><strong></strong><span class="peer-meta"></span>`;
+    el.querySelector('strong').textContent = p.callsign;
+    el.querySelector('.peer-meta').textContent = `${p.batteryPct}% · ${gps} · ${ageSec}s ago`;
+    rosterEl.appendChild(el);
+  }
+}
+setInterval(() => { if (peers.size > 0) renderRoster(); }, 5000);
+
+function playClipChunks(chunks) {
+  if (!chunks || !chunks.length) return;
+  ensureAudio();
+  const total = chunks.reduce((acc, c) => acc + c.length, 0);
+  const floats = new Float32Array(total);
+  let off = 0;
+  for (const c of chunks) {
+    for (let i = 0; i < c.length; i++) floats[off++] = c[i] / 32768.0;
+  }
+  const buf = audioCtx.createBuffer(1, floats.length, 48000);
+  buf.copyToChannel(floats, 0);
+  const src = audioCtx.createBufferSource();
+  src.buffer = buf;
+  src.connect(audioCtx.destination);
+  src.start();
+}
+
+function addFeedItem(title, body, out = false, imgUrl = null, replayChunks = null) {
   const div = document.createElement('div');
   div.className = 'item' + (out ? ' out' : '');
   const ts = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-  div.innerHTML = `<div class="item-meta"><span>${title}</span><span>${ts}</span></div>` +
+  div.innerHTML = `<div class="item-meta"><span></span><span>${ts}</span></div>` +
     (body ? `<div class="item-body"></div>` : '');
+  div.querySelector('.item-meta span').textContent = title;
   if (body) div.querySelector('.item-body').textContent = body;
   if (imgUrl) {
     const img = document.createElement('img');
     img.src = imgUrl;
     div.appendChild(img);
   }
+  if (replayChunks && replayChunks.length) {
+    const btn = document.createElement('button');
+    btn.className = 'replay-btn';
+    btn.textContent = '▶ REPLAY';
+    btn.onclick = () => playClipChunks(replayChunks);
+    div.appendChild(btn);
+  }
   feedEl.prepend(div);
   while (feedEl.children.length > 40) feedEl.lastChild.remove();
+  return div;
 }
 
 function ensureAudio() {
@@ -153,6 +216,8 @@ function connectWs() {
       const u8 = new Uint8Array(ev.data);
       if (u8.length > 4 && u8[0] === 80 && u8[1] === 67 && u8[2] === 77 && u8[3] === 48) {
         const pcm = new Int16Array(ev.data.slice(4));
+        activeRxChunks.push(pcm);
+        if (activeRxChunks.length > 400) activeRxChunks.shift();
         playPcm48k(pcm);
       }
       return;
@@ -161,11 +226,42 @@ function connectWs() {
     if (msg.kind === 'ready' || msg.kind === 'configured') {
       topicLabel.textContent = `topic:${(msg.topic || '').slice(0, 10)}… · phones:${msg.rawClients ?? 0}`;
     } else if (msg.kind === 'beacon') {
-      addFeedItem(`BEACON · ${msg.callsign}`, msg.lat != null ? `GPS ${msg.lat.toFixed(5)}, ${msg.lon.toFixed(5)} (${msg.altM}m) · ${msg.batteryPct}%` : `Online · ${msg.batteryPct}%`);
+      const key = msg.senderId ?? msg.callsign;
+      peers.set(key, {
+        callsign: msg.callsign,
+        lat: msg.lat,
+        lon: msg.lon,
+        altM: msg.altM,
+        batteryPct: msg.batteryPct,
+        lastSeen: Date.now(),
+      });
+      renderRoster();
     } else if (msg.kind === 'clip_end') {
-      addFeedItem(`VOICE · ${msg.callsign} (#${msg.clipId})`, `${msg.totalFrames} Opus frames · ${(msg.durationMs / 1000).toFixed(1)}s`);
+      const key = `${msg.senderId ?? msg.callsign}:${msg.clipId}`;
+      if (clipCards.has(key)) return;
+      const chunks = activeRxChunks.splice(0);
+      const card = addFeedItem(
+        `VOICE · ${msg.callsign} (#${msg.clipId})`,
+        `${msg.totalFrames} Opus frames · ${(msg.durationMs / 1000).toFixed(1)}s`,
+        false,
+        null,
+        chunks
+      );
+      clipCards.set(key, card);
     } else if (msg.kind === 'transcript') {
-      addFeedItem(`CAPTION · ${msg.callsign} (#${msg.clipId})`, `“${msg.text}”`);
+      const tKey = `${msg.senderId ?? msg.callsign}:${msg.clipId}:${msg.text}`;
+      if (seenTranscripts.has(tKey)) return;
+      seenTranscripts.add(tKey);
+      const cKey = `${msg.senderId ?? msg.callsign}:${msg.clipId}`;
+      const existingCard = clipCards.get(cKey);
+      if (existingCard && !existingCard.querySelector('.item-quote')) {
+        const q = document.createElement('div');
+        q.className = 'item-quote';
+        q.textContent = `“${msg.text}”`;
+        existingCard.appendChild(q);
+      } else if (!existingCard) {
+        addFeedItem(`CAPTION · ${msg.callsign} (#${msg.clipId})`, `“${msg.text}”`);
+      }
     } else if (msg.kind === 'pin') {
       addFeedItem(`RALLY PIN · ${msg.callsign}`, `${msg.label} (${msg.lat.toFixed(5)}, ${msg.lon.toFixed(5)})`);
     } else if (msg.kind === 'photo') {
