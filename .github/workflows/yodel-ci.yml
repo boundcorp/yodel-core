@@ -1,4 +1,4 @@
-name: Yodel CI
+name: Yodel Core CI
 
 on:
   push:
@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: yodel-ci-${{ github.ref }}
+  group: yodel-core-ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -17,11 +17,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Verify zero legacy mountain/snowboard copy in app, frontend, and Pebble
+      - name: Verify zero legacy mountain/snowboard copy in frontend & Pebble
         run: |
           if grep -rnEi "snowboard|skiing|chairlift|gondola|apres|backcountry|powder|alpine|slopestyle|mountain|resort|lift line" \
-            frontend/src mobile/src pebble/src; then
-            echo "::error::Found banned legacy copy in frontend/src, mobile/src, or pebble/src"
+            frontend/src pebble/src; then
+            echo "::error::Found banned legacy copy in frontend/src or pebble/src"
             exit 1
           fi
 
@@ -49,47 +49,6 @@ jobs:
           test -f dist/index.html && test -f dist/404.html
           grep -q 'src="/yodel/assets/' dist/index.html
 
-  mobile-typecheck:
-    name: Mobile TypeScript Check
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: mobile
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: mobile/package-lock.json
-      - run: npm ci
-      - run: npx tsc --noEmit
-
-  android-native-tests:
-    name: Android Native JUnit (Protocol / Crypto / ARQ / Meshtastic / Pebble / Wake / Store)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: mobile/package-lock.json
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: 21
-      - uses: gradle/actions/setup-gradle@v4
-      - name: Install mobile JS dependencies (required for Expo autolinking)
-        working-directory: mobile
-        run: npm ci
-      - name: Generate Android Gradle project (Expo CNG prebuild)
-        working-directory: mobile
-        run: npx expo prebuild --platform android --no-install
-      - name: Run :yodel-radio:testDebugUnitTest
-        working-directory: mobile/android
-        run: ./gradlew :yodel-radio:testDebugUnitTest --no-daemon
-
   pebble-watchapp-sim:
     name: Pebble Watchapp Host C11 Sim
     runs-on: ubuntu-latest
@@ -102,23 +61,15 @@ jobs:
           /tmp/pebble_sim_test
 
   t1000e-firmware-tests:
-    name: T1000-E Firmware Host C++17 Relay Tests
+    name: T1000-E Firmware Host C++17 Relay & Serial Bridge Tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Compile & run 10 C++17 blind-relay / GPS / validation suites
+      - name: Compile & run 13 C++17 blind-relay / GPS / serial-bridge suites
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror -O2 \
             -Ifirmware/t1000e/include firmware/t1000e/tests/test_relay_core.cpp -o /tmp/test_relay_core
           /tmp/test_relay_core
-
-  dsp-wind-benchmark:
-    name: Native RNNoise + libopus DSP Wind Benchmark
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build & run native HPF + RNNoise + libopus 1.5.2 wind stress test
-        run: ./scripts/run_dsp_bench.sh
 
   python-protocol-check:
     name: Python Peer Sim & Protocol Crypto Interop
@@ -131,7 +82,7 @@ jobs:
       - run: pip install cryptography
       - name: Syntax-check scripts & verify AES-256-GCM blind-relay GPS/Pin interop
         run: |
-          python3 -m py_compile scripts/peer_sim.py scripts/ux_tour.py
+          python3 -m py_compile scripts/peer_sim.py
           python3 - <<'PY'
           import sys
           sys.path.insert(0, "scripts")

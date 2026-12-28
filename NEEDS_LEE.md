@@ -41,7 +41,7 @@
 
 ## ✅ Resolved Decisions
 - **2026-12-28 (Grill #1–#6 + Hybrid 5G Uplink):**
-  - **Repo split:** `yodel-cloud` (private SaaS Django backend) vs `yodel-core` (open-source: `mobile/`, `firmware/`, `pebble/`, `docs/`, `frontend/` GH Pages, `scripts/` bench rig, and `server/` self-hosted Yodel Base).
+  - **Repo split:** `boundcorp/yodel` (private `yodel-cloud`: `mobile/` Expo app + deferred SaaS Django backend) vs `boundcorp/yodel-core` (eventual open-source: `firmware/`, `pebble/`, `server/` self-hosted Yodel Base, `frontend/` GH Pages, `brand/`, `docs/`, `hardware-research/`, and RF bench `scripts/`).
   - **Hybrid 5G/Wi-Fi Uplink:** Enabled by default on mobile (`CompositeTransport` = active RF + `wss://` blind packet broker via opaque `crewTopic` HMAC, configurable `serverHost` per crew in `yodel://crew/v1`, optional off-grid RF-only) so real phones can chat immediately over 5G before T1000-Es arrive.
   - **Yodel Base (`server/`):** Based on `cookiecutter-django-boundcorp`; Phase 1 = `wss://` broker + USB-Serial T1000-E gateway + Swarm NACK cache + **LiveKit** WebRTC sidecar (listen-only spectators by default, `can_tx_lora` RBAC, PTT-gated + bridge VAD); Phase 2 = **`django-ergo`** bots (configurable rooms, pluggable LLM, wake phrase, last-`X` context + tunable auto-summarization).
   - **Security posture:** Confirmation sheet before any `yodel://crew/v1` deep-link mutates crew config, `crypto.getRandomValues()` high-entropy keys + cached PBKDF2-HMAC-SHA256 (100k rounds), and per-sender replay window.

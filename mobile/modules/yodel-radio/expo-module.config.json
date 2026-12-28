@@ -1,9 +1,0 @@
-{
-  "platforms": ["android", "apple"],
-  "apple": {
-    "modules": ["YodelRadioModule"]
-  },
-  "android": {
-    "modules": ["net.boundcorp.yodel.radio.YodelRadioModule"]
-  }
-}
