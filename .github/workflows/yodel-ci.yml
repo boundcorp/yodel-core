@@ -50,15 +50,31 @@ jobs:
           grep -q 'src="/yodel/assets/' dist/index.html
 
   pebble-watchapp-sim:
-    name: Pebble Watchapp Host C11 Sim
+    name: Pebble Watchapp Schema & Host C11 Sim
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Compile & run Pebble C11 simulation (-Wall -Wextra -Werror)
+      - name: Validate pebble/package.json schema & wscript
+        run: |
+          python3 - <<'PY'
+          import json, pathlib
+          pdir = pathlib.Path("pebble")
+          pkg = json.loads((pdir / "package.json").read_text())
+          mk = pkg["pebble"]["messageKeys"]
+          expected = ["KEY_COMMAND", "KEY_ROOM_NAME", "KEY_STATUS_TEXT", "KEY_UNREAD_COUNT", "KEY_RSSI_DBM", "KEY_CAPTION_TEXT"]
+          assert isinstance(mk, list) and mk == expected, f"Invalid Pebble messageKeys: {mk!r}"
+          wscript = (pdir / "wscript").read_text()
+          assert "src/pkjs/index.js" not in wscript or (pdir / "src/pkjs/index.js").exists()
+          print("PEBBLE_SCHEMA_CHECK PASS")
+          PY
+      - name: Compile & run Pebble C11 simulation (rect & round, -Wall -Wextra -Werror)
         run: |
           gcc -std=c11 -Wall -Wextra -Werror -O2 \
             -Ipebble/tests pebble/tests/pebble_sim_test.c -o /tmp/pebble_sim_test
           /tmp/pebble_sim_test
+          gcc -std=c11 -Wall -Wextra -Werror -O2 -DPBL_ROUND \
+            -Ipebble/tests pebble/tests/pebble_sim_test.c -o /tmp/pebble_sim_test_round
+          /tmp/pebble_sim_test_round
 
   t1000e-firmware-tests:
     name: T1000-E Firmware Host C++17 Relay & Serial Bridge Tests

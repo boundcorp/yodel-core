@@ -57,13 +57,29 @@ step "2/5 Frontend Vite Portable Builds (Octo '/' & GitHub Pages '/yodel/')"
 )
 echo "PASS: Frontend builds verified for both '/' and '/yodel/'."
 
-step "3/5 Pebble Watchapp Host C11 Sim (-Wall -Wextra -Werror)"
+step "3/5 Pebble Watchapp Schema & Host C11 Sim (-Wall -Wextra -Werror)"
+python3 - "$ROOT_DIR/pebble" <<'PY'
+import json, pathlib, sys
+pdir = pathlib.Path(sys.argv[1])
+pkg = json.loads((pdir / "package.json").read_text())
+mk = pkg["pebble"]["messageKeys"]
+expected = ["KEY_COMMAND", "KEY_ROOM_NAME", "KEY_STATUS_TEXT", "KEY_UNREAD_COUNT", "KEY_RSSI_DBM", "KEY_CAPTION_TEXT"]
+assert isinstance(mk, list) and mk == expected, f"Invalid Pebble messageKeys schema: {mk!r}"
+wscript = (pdir / "wscript").read_text()
+assert "src/pkjs/index.js" not in wscript or (pdir / "src/pkjs/index.js").exists(), "wscript references missing src/pkjs/index.js"
+print(f"PEBBLE_SCHEMA_CHECK PASS (messageKeys={len(mk)} array @ 10000..{10000+len(mk)-1})")
+PY
 gcc -std=c11 -Wall -Wextra -Werror -O2 \
   -I"$ROOT_DIR/pebble/tests" \
   "$ROOT_DIR/pebble/tests/pebble_sim_test.c" \
   -o /tmp/yodel_pebble_sim_test
 /tmp/yodel_pebble_sim_test
-rm -f /tmp/yodel_pebble_sim_test
+gcc -std=c11 -Wall -Wextra -Werror -O2 -DPBL_ROUND \
+  -I"$ROOT_DIR/pebble/tests" \
+  "$ROOT_DIR/pebble/tests/pebble_sim_test.c" \
+  -o /tmp/yodel_pebble_sim_test_round
+/tmp/yodel_pebble_sim_test_round
+rm -f /tmp/yodel_pebble_sim_test /tmp/yodel_pebble_sim_test_round
 
 step "4/5 T1000-E Firmware Host C++17 Relay & Serial Bridge Tests (-Wall -Wextra -Werror)"
 g++ -std=c++17 -Wall -Wextra -Werror -O2 \

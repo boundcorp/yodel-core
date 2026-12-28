@@ -7,18 +7,34 @@
 #include <stdlib.h>
 #include <string.h>
 
-// Message keys generated from pebble/package.json
-#define MESSAGE_KEY_KEY_COMMAND      0
-#define MESSAGE_KEY_KEY_ROOM_NAME    1
-#define MESSAGE_KEY_KEY_STATUS_TEXT  2
-#define MESSAGE_KEY_KEY_UNREAD_COUNT 3
-#define MESSAGE_KEY_KEY_RSSI_DBM     4
-#define MESSAGE_KEY_KEY_CAPTION_TEXT 5
+// Message keys auto-assigned from pebble/package.json messageKeys array (Pebble SDK 3/4 starts at 10000)
+#define MESSAGE_KEY_KEY_COMMAND      10000
+#define MESSAGE_KEY_KEY_ROOM_NAME    10001
+#define MESSAGE_KEY_KEY_STATUS_TEXT  10002
+#define MESSAGE_KEY_KEY_UNREAD_COUNT 10003
+#define MESSAGE_KEY_KEY_RSSI_DBM     10004
+#define MESSAGE_KEY_KEY_CAPTION_TEXT 10005
+
+#ifdef PBL_ROUND
+#define PBL_IF_ROUND_ELSE(if_true, if_false) (if_true)
+#else
+#define PBL_IF_ROUND_ELSE(if_true, if_false) (if_false)
+#endif
 
 typedef enum {
   APP_MSG_OK = 0,
+  APP_MSG_SEND_TIMEOUT = 2,
+  APP_MSG_SEND_REJECTED = 4,
+  APP_MSG_BUSY = 32,
   APP_MSG_BUFFER_OVERFLOW = 64
 } AppMessageResult;
+
+typedef enum {
+  TUPLE_BYTE_ARRAY = 0,
+  TUPLE_CSTRING = 1,
+  TUPLE_UINT = 2,
+  TUPLE_INT = 3
+} TupleType;
 
 typedef enum {
   BUTTON_ID_BACK = 0,
@@ -39,6 +55,8 @@ typedef enum {
   GTextAlignmentRight = 2
 } GTextAlignment;
 
+#define FONT_KEY_GOTHIC_14      "GOTHIC_14"
+#define FONT_KEY_GOTHIC_14_BOLD "GOTHIC_14_BOLD"
 #define FONT_KEY_GOTHIC_18      "GOTHIC_18"
 #define FONT_KEY_GOTHIC_18_BOLD "GOTHIC_18_BOLD"
 #define FONT_KEY_GOTHIC_24_BOLD "GOTHIC_24_BOLD"
@@ -84,6 +102,7 @@ typedef struct {
 
 typedef struct {
   uint32_t key;
+  TupleType type;
   TupleValue value[1];
 } Tuple;
 
@@ -93,6 +112,8 @@ typedef struct {
 } DictionaryIterator;
 
 typedef void (*AppMessageInboxReceived)(DictionaryIterator *iter, void *context);
+typedef void (*AppMessageOutboxSent)(DictionaryIterator *iter, void *context);
+typedef void (*AppMessageOutboxFailed)(DictionaryIterator *iter, AppMessageResult reason, void *context);
 
 // Host test hooks implemented in pebble_sim_test.c
 Window *window_create(void);
@@ -112,6 +133,7 @@ void text_layer_set_text_color(TextLayer *tl, GColor color);
 void text_layer_set_font(TextLayer *tl, GFont font);
 void text_layer_set_text_alignment(TextLayer *tl, GTextAlignment align);
 void text_layer_set_text(TextLayer *tl, const char *text);
+void text_layer_enable_screen_text_flow_and_paging(TextLayer *tl, uint8_t inset);
 Layer *text_layer_get_layer(TextLayer *tl);
 GFont fonts_get_system_font(const char *key);
 
@@ -127,6 +149,8 @@ void dict_write_int32(DictionaryIterator *iter, uint32_t key, int32_t value);
 AppMessageResult app_message_outbox_send(void);
 Tuple *dict_find(const DictionaryIterator *iter, uint32_t key);
 void app_message_register_inbox_received(AppMessageInboxReceived cb);
+void app_message_register_outbox_sent(AppMessageOutboxSent cb);
+void app_message_register_outbox_failed(AppMessageOutboxFailed cb);
 AppMessageResult app_message_open(uint32_t size_inbound, uint32_t size_outbound);
 void app_event_loop(void);
 

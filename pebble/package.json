@@ -7,15 +7,17 @@
     "displayName": "Yodel",
     "uuid": "796f6465-6c00-4b1e-9a10-000000000001",
     "sdkVersion": "3",
+    "enableMultiJS": false,
     "targetPlatforms": ["aplite", "basalt", "chalk", "diorite", "emery"],
-    "messageKeys": {
-      "KEY_COMMAND": 0,
-      "KEY_ROOM_NAME": 1,
-      "KEY_STATUS_TEXT": 2,
-      "KEY_UNREAD_COUNT": 3,
-      "KEY_RSSI_DBM": 4,
-      "KEY_CAPTION_TEXT": 5
-    },
+    "capabilities": [],
+    "messageKeys": [
+      "KEY_COMMAND",
+      "KEY_ROOM_NAME",
+      "KEY_STATUS_TEXT",
+      "KEY_UNREAD_COUNT",
+      "KEY_RSSI_DBM",
+      "KEY_CAPTION_TEXT"
+    ],
     "resources": {
       "media": []
     }

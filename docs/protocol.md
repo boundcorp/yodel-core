@@ -36,7 +36,7 @@ Yodel eliminates the "Live vs Async" mode switch. **Every utterance streams live
    * Opt-in encrypted GPS coordinates (`latE7`/`lonE7` in `1e-7` degrees, ~1.1 cm resolution, `altM` signed meters) ride inside the AES-256-GCM ciphertext (~44 B total wire frame). Relays cannot read coordinates; legacy beacons without the trailing 11 bytes remain 100% compatible.
 5. **`CLIP_TRANSCRIPT` (`type=5`):** `[1B textLen (<=160)][UTF-8 caption]`
    * Encrypted with the same crew AES-256-GCM key and tagged with the utterance's `(roomId, senderId, clipId)`.
-   * Transmitted **2× (40 ms apart)** after `CLIP_END` (~94% survival at 25% RF packet loss) so receivers attach searchable captions to the Verified Voice Feed card AND push a live wrist caption to paired Pebble watches (`KEY_CAPTION_TEXT = 5`, 256 B inbox).
+   * Transmitted **2× (40 ms apart)** after `CLIP_END` (~94% survival at 25% RF packet loss) so receivers attach searchable captions to the Verified Voice Feed card AND push a live wrist caption to paired Pebble watches (`KEY_CAPTION_TEXT = 10005`, 256 B inbox).
 6. **`LOCATION_PIN` (`type=6`):** `[4B latE7 int32 BE][4B lonE7 int32 BE][2B altM int16 BE][1B labelLen (<=32)][UTF-8 label]`
    * Encrypted crew rally / meeting-point pin broadcast **2× (40 ms apart)** across rooms (same crew passphrase) so teammates see the waypoint immediately on the offline Crew Map widget.
 
@@ -81,7 +81,8 @@ Measured directly against the vendored C/C++ production pipeline (`yodel_hpf.h` 
 | 12 kbps (Hi-Fi Voice) | **87.8 B** (`<= 100 B`) | 108 B | FEC 2/2 · PLC 1/1 | `1.43 ms` |
 
 ## 5. Pebble Watchapp AppMessage Bridge (`pebble/` + `PebbleBridge.kt`)
-- **AppMessage Buffer Budget:** **256 B inbox / 64 B outbox** (fits all 5 HUD keys simultaneously with up to 72-char UTF-8 captions).
-- **Phone → Watch Keys:** `KEY_ROOM_NAME (1)`, `KEY_STATUS_TEXT (2)`, `KEY_UNREAD_COUNT (3)`, `KEY_RSSI_DBM (4)`, `KEY_CAPTION_TEXT (5)`.
-- **Rally Pin Wrist Alerts:** Incoming encrypted `LOCATION_PIN (6)` packets format into ASCII-safe distance + 8-point cardinal bearing (`PIN: Meet Point (252m NE - AUDREY)`) on `KEY_CAPTION_TEXT (5)`; the watchapp fires a deduped `vibes_double_pulse()` on new `"PIN:"` alerts.
-- **Watch → Phone Commands (`KEY_CMD = 10`):** `1=PTT_DOWN`, `2=PTT_UP`, `3=NEXT_ROOM`, `4=PREV_ROOM`, `5=REPLAY_LAST`, `7=MUTE_TOGGLE` (`Long-Down`).
+- **AppMessage Buffer Budget:** **256 B inbox / 64 B outbox** (fits all 5 HUD keys simultaneously with UTF-8 byte-bounded strings: room `<= 22 B`, status `<= 30 B`, caption `<= 72 B` → max `171 B` binary dict).
+- **Pebble SDK 3/4 `messageKeys` Array (`pebble/package.json` → auto-assigned `10000..10005`):**
+  - **Watch → Phone:** `KEY_COMMAND (10000)` — `1=PTT_DOWN`, `2=PTT_UP` (priority-queued across `APP_MSG_BUSY`), `3=ASYNC_TOGGLE` *(reserved)*, `4=ROOM_NEXT`, `5=ROOM_PREV`, `6=REPLAY_LAST`, `7=MUTE_TOGGLE` (`Long-Down`).
+  - **Phone → Watch:** `KEY_ROOM_NAME (10001)`, `KEY_STATUS_TEXT (10002)`, `KEY_UNREAD_COUNT (10003)`, `KEY_RSSI_DBM (10004)`, `KEY_CAPTION_TEXT (10005)`.
+- **Rally Pin Wrist Alerts:** Incoming encrypted `LOCATION_PIN (6)` packets format into UTF-8 byte-bounded distance + 8-point cardinal bearing (`PIN: Meet Point (252m NE - AUDREY)`) on `KEY_CAPTION_TEXT (10005)`; the watchapp fires a deduped `vibes_double_pulse()` on new `"PIN:"` or `"RX:"` alerts.
