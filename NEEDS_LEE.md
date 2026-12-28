@@ -40,6 +40,10 @@
 ---
 
 ## ✅ Resolved Decisions
+- **2026-12-28 (Netsplit Recovery — Message ID Inventory + Catch-Up):**
+  - Devices track a rolling **6-hour / 50-message** inventory of `(senderId, msgId)` sent & seen, advertising a 4-byte `inventoryHash` in `BEACON` and exchanging exact missing ID lists (`SYNC_INVENTORY` / `SYNC_REQUEST`) on drift.
+  - **Auto-Receive (up to 50 msgs / 6h):** Full auto-backfill (audio + transcripts + pins) over Cell/Wi-Fi (`wss://` Cloud or Home Base); lightweight text/transcript + pin auto-sync over LoRa (always yielding immediately to live PTT, never dumping IP backlogs onto LoRa).
+  - **Manual Catch-Up Button:** Whenever peers advertise un-fetched message IDs (especially full audio clips over LoRa), the UI surfaces a 1-tap **`↻ N MISSED · SYNC`** banner + per-clip **`FETCH AUDIO`** action to pull missing messages on demand.
 - **2026-12-28 (Grill #1–#6 + Hybrid 5G Uplink):**
   - **Offline Vector Map Tiles (Option 1):** Add `@maplibre/maplibre-react-native` + OpenFreeMap/Protomaps vector tiles + `OfflineManager` 1-tap region downloader alongside `MAP | RADAR` toggle (preserving our zero-tile SVG radar as fallback).
   - **Auto SF7 + CAD-Scanned SF10 Fallback:** Eliminate static manual crew SF7/SF10 profile choice — default `SF7/500k` RX with periodic LR1110 CAD peek on `SF10/250k` (~500 ms) + ~600 ms extended-preamble `SF10` TX for long-range captions, GPS/Pins, and bundled async clips.
