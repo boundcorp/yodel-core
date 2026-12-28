@@ -6,23 +6,13 @@
 
 ## 🔴 High-Priority Decisions (Reply Anytime to Steer the Grind)
 
-*(None currently blocking — autonomous Watch #1 is running cleanly!)*
+*(None currently blocking — autonomous Watch #2 is running cleanly!)*
 
 ---
 
 ## ❓ Open Product Questions (Low-Urgency / Safe Defaults Active)
 
-### Q4. Offline Speech / Wake Model Packaging (`sherpa-onnx`)
-- **Q4-A (Recommended — Default):** Keep APK lean (~35 MB) and add an in-app **1-tap Wi-Fi download** for the ~30 MB `sherpa-onnx` streaming caption + zero-shot KWS model pack before heading to the mountain.
-- **Q4-B:** Bundle the ~30 MB model directly inside the APK so zero-internet first-run works out of the box (~65 MB APK).
-
-### Q5. Pocket Hardware PTT Shortcut
-- **Q5-A (Recommended — Default):** Opt-in **Hold Volume Down = PTT** when Yodel is foreground/active (plus Pebble `Select` hold & T1000-E card button).
-- **Q5-B:** Skip Volume-button override (rely exclusively on Pebble watch + T1000-E button + Wake Words).
-
-### Q6. iOS Priority Timeline
-- **Q6-A (Recommended — Default):** Keep Android 100% field-ready first (since you & Audrey both use Android + new Pebbles), and defer Swift `CoreBluetooth`/`AVAudioEngine` iOS implementation until after T1000-E field tests.
-- **Q6-B:** Start porting the iOS native module in parallel during week 2 of the grind.
+*(All open product questions resolved — zero open questions!)*
 
 ---
 
@@ -40,6 +30,10 @@
 ---
 
 ## ✅ Resolved Decisions
+- **2026-12-28 (Q4-A, Q5-A, Q6-B):**
+  - **Q4-A:** Keep mobile app lean with 1-tap Wi-Fi download for the `sherpa-onnx` offline ASR/wake pack (`SherpaModelPackManager`).
+  - **Q5-A:** Keep opt-in **Hold Volume Down = PTT** when Yodel is foreground/active (alongside Pebble & T1000-E button).
+  - **Q6-B:** Port the iOS native module (`CoreBluetooth` T1000-E & Meshtastic BLE, `AVAudioEngine` + Opus/RNNoise, `CryptoKit` AES-256-GCM, `NWConnection` uplink) in parallel with Android during Watch #2!
 - **2026-12-28 (Netsplit Recovery — Message ID Inventory + Catch-Up):**
   - Devices track a rolling **6-hour / 50-message** inventory of `(senderId, msgId)` sent & seen, advertising a 4-byte `inventoryHash` in `BEACON` and exchanging exact missing ID lists (`SYNC_INVENTORY` / `SYNC_REQUEST`) on drift.
   - **Auto-Receive (up to 50 msgs / 6h):** Full auto-backfill (audio + transcripts + pins) over Cell/Wi-Fi (`wss://` Cloud or Home Base); lightweight text/transcript + pin auto-sync over LoRa (always yielding immediately to live PTT, never dumping IP backlogs onto LoRa).
