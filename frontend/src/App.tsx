@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate, NavLink, Route, Routes } from 'react-router-dom';
 
-import { BrandPage } from './pages/BrandPage';
 import { BuildPage } from './pages/BuildPage';
 import { DevicePage } from './pages/DevicePage';
 import { DocsPage } from './pages/DocsPage';
@@ -111,7 +110,7 @@ export default function App() {
           <Route path="/docs" element={<DocsPage />} />
           <Route path="/protocol" element={<ProtocolPage />} />
           <Route path="/device" element={<DevicePage />} />
-          <Route path="/brand" element={<BrandPage />} />
+          <Route path="/brand" element={<Navigate to="/" replace />} />
           <Route path="/hardware" element={<Navigate to="/build" replace />} />
         </Routes>
       </main>
@@ -131,9 +130,6 @@ export default function App() {
             </Link>
             <Link to="/device" className="text-[var(--yodel-beacon)] hover:underline">
               Yodel Pod (Coming Soon)
-            </Link>
-            <Link to="/brand" className="hover:text-[var(--yodel-text)]">
-              Brand Kit
             </Link>
           </div>
         </div>
