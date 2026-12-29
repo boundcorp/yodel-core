@@ -6,7 +6,13 @@
 
 ## 🔴 High-Priority Decisions (Reply Anytime to Steer the Grind)
 
-*(None currently blocking — autonomous Watch #2 is running cleanly!)*
+- [ ] **Store CI Credentials (Before First TestFlight / Play Internal Track Upload — `boundcorp/yodel#1` Merged)**
+  - Already wired & SOPS-archived: `com.yodelchat.app` across ASC (`6853367063`), Play draft (`4974479423147131980`), Firebase (`yodel-boundcorp`), EAS (`@boundcorp/yodel` `98e2882e-e3b6-4117-bad4-cc934d537216`), `GOOGLE_SERVICES_JSON` & `GOOGLE_SERVICE_INFO_PLIST`, and `.sops.yaml` backups.
+  - Remaining 1-time owner mint steps (all archived into `boundcorp/yodel/secrets/*.secrets.json` per `docs/release-ci.md`):
+    1. Mint Expo robot (`yodel-ci`) on `boundcorp`, add `EXPO_TOKEN` to GitHub env `mobile-release` (`main`-only), SOPS-archive to `secrets/expo-robot-token.secrets.json`.
+    2. Mint ASC Team API key (`Yodel CI Release`, App Manager), attach in EAS iOS submit credentials, SOPS-archive to `secrets/asc-api-key.secrets.json`.
+    3. Mint app-level Play internal-track service account on Play app `4974479423147131980`, attach in EAS Android submit credentials, SOPS-archive to `secrets/play-release-service-account.secrets.json`.
+    4. Reuse existing BoundCorp team APNs `.p8` key in Firebase iOS push settings + configure `eas credentials` signing & FCM v1 key.
 
 ---
 
