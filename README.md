@@ -13,7 +13,7 @@ Open-source hardware firmware, watchapp, wire protocol, documentation site, RF b
 - **`server/`** — Self-hosted **Yodel Base** home/ridge crew server (Phase 1: zero-knowledge `wss://` 5G/Wi-Fi packet broker, USB-Serial T1000-E gateway, Swarm NACK cache, LiveKit WebRTC PTT/VAD bridge; Phase 2: `django-ergo` room bots).
 - **`frontend/`** — Portable static Vite + React 19 + Tailwind CSS v4 protocol, DIY build, interactive demos (`ArqLiveDemo`, `LoraAirtimeCalculator`, `CrewGpsProtocolDemo`, client-side `CrewQrBuilder`), and GitHub Pages site (`VITE_BASE_PATH=/yodel/`).
 - **`brand/`** — Standalone SVG brandmarks (geometric triangle + negative-space `Y` + LoRa waves), geometric wordmarks, and horizontal/vertical `VOICE MESH RADIO` lockups.
-- **`docs/` & `hardware-research/`** — [protocol.md](docs/protocol.md), [yodel-base-and-bench.md](docs/yodel-base-and-bench.md), [wake-words.md](docs/wake-words.md), [hardware-pcb-plan.md](docs/hardware-pcb-plan.md), [VISION_AND_ROADMAP.md](docs/VISION_AND_ROADMAP.md), and [competitors.md](hardware-research/competitors.md).
+- **`docs/`** — [protocol.md](docs/protocol.md), [yodel-base-and-bench.md](docs/yodel-base-and-bench.md), [wake-words.md](docs/wake-words.md), [hardware-pcb-plan.md](docs/hardware-pcb-plan.md), and [VISION_AND_ROADMAP.md](docs/VISION_AND_ROADMAP.md). *(Private competitor & ODM market research lives in `boundcorp/yodel`.)*
 - **`scripts/`** — Local zero-regression verifier (`verify_all.sh`), AES-256-GCM two-way peer simulator (`peer_sim.py`), and upcoming PC-tethered T1000-E bench rig (`t1000e_bench.py`).
 
 ---

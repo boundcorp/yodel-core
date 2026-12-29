@@ -46,7 +46,7 @@
 | **Pebble Watchapp** | 256 B inbox HUD, `KEY_CAPTION_TEXT=5`, `CMD_MUTE_TOGGLE=7`, deduped `PIN:` double-vibe | Strict `gcc -std=c11 -Wall -Wextra -Werror` host sim PASS |
 | **Open-Source Vite Frontend (`frontend/`)** | `/`, `/build` (Crew QR Builder), `/docs`, `/protocol` (Airtime + GPS Demos), `/device`, `/brand` | Portable `/` & `/yodel/` Vite builds + Dark/Daylight/Mobile Chrome audits |
 | **CI & Zero-Regression Automation** | `.github/workflows/yodel-ci.yml` (8 parallel jobs) + `scripts/verify_all.sh` | Local full gate PASS + GitHub Actions CI |
-| **Custom OEM Hardware Research** | Rev 0 Yodel Pod PCB plan + competitor matrix (incl. Naro GlideMax & Rocky Talkie) | [hardware-pcb-plan.md](hardware-pcb-plan.md), [competitors.md](../hardware-research/competitors.md) |
+| **Custom Hardware Plan** | Rev 0 Yodel Pod PCB plan *(market & ODM research tracked privately in `boundcorp/yodel`)* | [hardware-pcb-plan.md](hardware-pcb-plan.md) |
 
 ---
 
