@@ -468,17 +468,20 @@ export function DocsPage() {
 
               <div>
                 <h3 className="text-sm font-extrabold text-[var(--yodel-text)]">
-                  Two-Tier State-Scoped Wake Words
+                  Single-Mic Neural Wake Words &amp; Phonetic 0-Shot KWS
                 </h3>
                 <p className="mt-1 text-xs leading-relaxed">
-                  Combine unlimited zero-shot typed phrases (
+                  One RNNoise-cleaned <code className={CODE_CLS}>AudioRecord</code> stream owns the
+                  microphone cleanly (zero dual-mic contention) and feeds a speech-endpointed
+                  utterance detector into bundled{' '}
+                  <code className={CODE_CLS}>openWakeWord</code> 288-dim neural ONNX embeddings for
+                  5-take custom triggers plus zero-mic-contention phonetic 0-shot KWS (
                   <code className={CODE_CLS}>&quot;hey main&quot;</code>,{' '}
                   <code className={CODE_CLS}>&quot;over&quot;</code>,{' '}
-                  <code className={CODE_CLS}>&quot;mute yodel&quot;</code>) with 5-take on-device
-                  few-shot acoustic prototypes, per-rule sensitivity steppers (50–95%), and strict
-                  state scoping (<code className={CODE_CLS}>IDLE</code> /{' '}
+                  <code className={CODE_CLS}>&quot;mute yodel&quot;</code>), strict state scoping (
+                  <code className={CODE_CLS}>IDLE</code> /{' '}
                   <code className={CODE_CLS}>ACTIVE_TX</code> /{' '}
-                  <code className={CODE_CLS}>MUTED</code>).
+                  <code className={CODE_CLS}>MUTED</code>), and a live diagnostic score HUD.
                 </p>
               </div>
             </div>
@@ -523,30 +526,40 @@ pio run -e t1000e -e t1000e_relay
                   <tr>
                     <td className="px-3.5 py-2 font-mono">Card → PC</td>
                     <td className="px-3.5 py-2 font-mono text-[var(--yodel-repaired)]">
-                      YRX,&lt;rssi&gt;,&lt;snrQ&gt;,&lt;HEX&gt;
+                      YRX2,&lt;tsMs&gt;,&lt;sf&gt;,&lt;rssi&gt;,&lt;snrQ&gt;,&lt;HEX&gt;*&lt;CRC8&gt;
                     </td>
-                    <td className="px-3.5 py-2">Stream every received LoRa packet with RF stats</td>
+                    <td className="px-3.5 py-2">
+                      Stream every received LoRa packet with hardware ms timestamp, SF tag, RF stats
+                      &amp; CRC-8/SMBUS integrity check
+                    </td>
                   </tr>
                   <tr>
                     <td className="px-3.5 py-2 font-mono">PC → Card</td>
                     <td className="px-3.5 py-2 font-mono text-[var(--yodel-live)]">
-                      YTX,&lt;HEX&gt;
+                      YTX / YTX10,&lt;HEX&gt;*&lt;CRC8&gt;
                     </td>
-                    <td className="px-3.5 py-2">Transmit raw sealed Yodel v2 packet over 915 MHz</td>
+                    <td className="px-3.5 py-2">
+                      Non-blocking SF7 live TX or 150-sym CAD-wake SF10 TX (replies{' '}
+                      <code className={CODE_CLS}>YOK,Q,&lt;depth&gt;,8</code>)
+                    </td>
                   </tr>
                   <tr>
                     <td className="px-3.5 py-2 font-mono">PC → Card</td>
                     <td className="px-3.5 py-2 font-mono text-[var(--yodel-live)]">
-                      YCFG,&lt;kHz&gt;,&lt;sf&gt;,&lt;bw&gt;,&lt;dBm&gt;
+                      YCFG,&lt;kHz&gt;,&lt;sf&gt;,&lt;bw&gt;,&lt;dBm&gt; / YCAD,&lt;0|1&gt;
                     </td>
-                    <td className="px-3.5 py-2">Live-retune LR1110 without rebooting</td>
+                    <td className="px-3.5 py-2">
+                      Live-retune LR1110 or toggle 500 ms SF10 CAD peek without rebooting
+                    </td>
                   </tr>
                   <tr>
                     <td className="px-3.5 py-2 font-mono">PC → Card</td>
                     <td className="px-3.5 py-2 font-mono text-[var(--yodel-live)]">
                       YRELAY,&lt;0|1&gt; / YSTAT
                     </td>
-                    <td className="px-3.5 py-2">Toggle onboard blind-relay or read live counters</td>
+                    <td className="px-3.5 py-2">
+                      Toggle onboard blind-relay or read live RX/TX/CAD/CRC error counters
+                    </td>
                   </tr>
                 </tbody>
               </table>
@@ -569,28 +582,37 @@ pio run -e t1000e -e t1000e_relay
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="rounded-xl border border-[var(--yodel-border)] bg-[var(--yodel-surface)] p-4">
                 <div className="font-mono text-[10px] font-black tracking-widest text-[var(--yodel-live)] uppercase">
-                  Phase 1 · Core Gateway
+                  Shipped · Core Gateway &amp; Opt-In STT
                 </div>
                 <ul className="mt-2 space-y-1.5 text-xs leading-relaxed text-[var(--yodel-text-secondary)]">
                   <li>
-                    • Zero-knowledge <code className={CODE_CLS}>wss://</code> 5G/Wi-Fi packet
-                    broker
+                    • Zero-knowledge <code className={CODE_CLS}>wss://</code> 5G/Wi-Fi blind packet
+                    broker + Auth &amp; Identity v3 (Ed25519 QR pairing &amp; signed Crew Rosters)
                   </li>
-                  <li>• USB-Serial T1000-E RF gateway &amp; high-gain Swarm NACK repair cache</li>
                   <li>
-                    • Self-hosted <strong>LiveKit</strong> WebRTC sidecar (listen-only default,
-                    PTT-gated <code className={CODE_CLS}>can_tx_lora</code> RBAC + bridge VAD)
+                    • Hardened USB-Serial T1000-E RF gateway (<code className={CODE_CLS}>YRX2</code>
+                    /<code className={CODE_CLS}>*CRC8</code>) &amp; blind-by-default Swarm NACK cache
+                  </li>
+                  <li>
+                    • Opt-in phone-only background STT bot (
+                    <code className={CODE_CLS}>faster-whisper small.en</code>) — strictly blind
+                    until explicitly invited by the Crew Owner
                   </li>
                 </ul>
               </div>
               <div className="rounded-xl border border-[var(--yodel-border)] bg-[var(--yodel-surface)] p-4">
                 <div className="font-mono text-[10px] font-black tracking-widest text-[var(--yodel-repaired)] uppercase">
-                  Phase 2 · Crew Bots (django-ergo)
+                  Roadmap · WebRTC &amp; Crew Bots
                 </div>
                 <ul className="mt-2 space-y-1.5 text-xs leading-relaxed text-[var(--yodel-text-secondary)]">
-                  <li>• Configurable per-room bots with pluggable local or cloud LLM endpoints</li>
-                  <li>• Custom wake phrase triggers &amp; last-X message context windows</li>
-                  <li>• Tunable auto-summarization helpers (every N minutes / M messages)</li>
+                  <li>
+                    • Self-hosted <strong>LiveKit</strong> WebRTC sidecar (listen-only default,
+                    PTT-gated <code className={CODE_CLS}>can_tx_lora</code> RBAC + bridge VAD)
+                  </li>
+                  <li>
+                    • <code className={CODE_CLS}>django-ergo</code> per-room bots with pluggable LLM
+                    endpoints, custom wake phrases &amp; tunable auto-summarization
+                  </li>
                 </ul>
               </div>
             </div>
@@ -606,8 +628,9 @@ pio run -e t1000e -e t1000e_relay
               Run the exact same deterministic checks enforced by{' '}
               <code className={CODE_CLS}>.github/workflows/yodel-ci.yml</code> (brand-copy lint,
               portable Vite builds for <code className={CODE_CLS}>/</code> &amp;{' '}
-              <code className={CODE_CLS}>/yodel-core/</code>, 13 C++17 T1000-E relay/serial
-              suites, and Python AES-256-GCM blind-relay interop):
+              <code className={CODE_CLS}>/yodel-core/</code>, 25 C++17 T1000-E relay/CAD/serial
+              suites, 13 Django Yodel Base tests, Pebble rect+round sims, and Python AES-256-GCM
+              interop):
             </p>
 
             <CopyBlock

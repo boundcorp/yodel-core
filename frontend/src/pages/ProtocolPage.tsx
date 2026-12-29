@@ -6,7 +6,7 @@ export function ProtocolPage() {
     <div className="space-y-10">
       <header className="space-y-3">
         <div className="text-xs font-black tracking-widest text-[var(--yodel-repaired)] uppercase">
-          Yodel Wire Specification · Version 2
+          Yodel Wire Specification · Version 2 / 3 (Ed25519 Signed)
         </div>
         <h1 className="text-3xl font-black tracking-tight md:text-4xl">
           Unified Yodel-ARQ Protocol
@@ -36,16 +36,16 @@ export function ProtocolPage() {
               <tr>
                 <td className="py-3 pr-4 font-bold text-[var(--yodel-beacon)]">LIVE_SF7_BW500</td>
                 <td className="py-3 pr-4">915.0 MHz</td>
-                <td className="py-3 pr-4">SF7 · 500 kHz · 4/5</td>
+                <td className="py-3 pr-4">SF7 · 500 kHz · 4/5 (8 sym)</td>
                 <td className="py-3 pr-4">+22 dBm</td>
-                <td className="py-3">libopus 8 kbps (60 ms, In-Band FEC)</td>
+                <td className="py-3">libopus 8 kbps (60 ms, In-Band FEC) · 500 ms SF10 CAD peek</td>
               </tr>
               <tr>
                 <td className="py-3 pr-4 font-bold text-[var(--yodel-repaired)]">DEEP_SF10_BW250</td>
                 <td className="py-3 pr-4">915.0 MHz</td>
-                <td className="py-3 pr-4">SF10 · 250 kHz · 4/5</td>
+                <td className="py-3 pr-4">SF10 · 250 kHz · 4/5 (8 or 150 sym CAD)</td>
                 <td className="py-3 pr-4">+22 dBm</td>
-                <td className="py-3">libopus 6 kbps (60 ms, In-Band FEC)</td>
+                <td className="py-3">libopus 6 kbps + signed captions / GPS / pins (YTX10)</td>
               </tr>
             </tbody>
           </table>
@@ -61,25 +61,30 @@ export function ProtocolPage() {
         <pre className="mt-4 overflow-x-auto rounded-xl border border-[var(--yodel-border)] bg-[var(--yodel-bg)] p-4 font-mono text-xs leading-relaxed text-[var(--yodel-repaired)]">
 {`+-----------------------------------------------------------------------------+
 | 12-byte Header (unencrypted, authenticated as AES-256-GCM AAD)              |
-|  [0]     ver (4b=2) | type (4b: 1=FRAME 2=END 3=NACK 4=BCN 5=CAP 6=PIN)      |
+|  [0]     ver (4b=2) | type (4b: 1..10, see packet catalog below)            |
 |  [1..2]  roomId (uint16 BE)                                                 |
-|  [3..4]  senderId (uint16 BE)                                               |
+|  [3..4]  senderId (uint16 BE)     <-- unique per device, zero nonce reuse   |
 |  [5..6]  clipId (uint16 BE)                                                 |
 |  [7]     hopCount (4b) | maxHops (4b)   <-- hopCount masked out of AAD      |
-|  [8..11] nonceSalt (int32 BE)                                               |
+|  [8..11] nonceSalt (int32 BE)     <-- persisted monotonic counter           |
 +-----------------------------------------------------------------------------+
 | AES-256-GCM Ciphertext + 12-byte (96-bit) Auth Tag                          |
+| (Control/end packets append 64B Ed25519 deviceSignature; 0B on CLIP_FRAME)  |
 +-----------------------------------------------------------------------------+`}
         </pre>
 
         <div className="mt-5 grid gap-3 md:grid-cols-2">
           {[
-            ['1 · CLIP_FRAME', '[1B codecId][2B frameIndex][1B flags (bit0=isRepair)][opusBytes]', 'Played live immediately (with In-Band FEC/PLC) and cached in ClipBuffer[clipId].'],
-            ['2 · CLIP_END', '[1B codecId][2B totalFrames][2B durationMs]', 'Transmitted 2× (40 ms apart) on PTT release to trigger immediate gap verification.'],
-            ['3 · CLIP_NACK', '[2B targetSenderId][2B baseFrameIndex][4B missingBitmask]', 'Jittered selective-repeat request fulfilled by sender or any caching peer/relay (swarm repair).'],
-            ['4 · BEACON', '[1B bat][1B nameLen][callsign] + opt [1B flags][4B latE7][4B lonE7][2B altM]', 'Presence heartbeat with opt-in AES-256-GCM GPS coordinates (~1.1 cm resolution) for the offline Crew Map, RSSI telemetry, and rider chime mapping.'],
-            ['5 · CLIP_TRANSCRIPT', '[1B textLen <= 160][UTF-8 caption]', 'Transmitted 2× (40 ms apart) after CLIP_END (~94% survival at 25% RF loss) for searchable Voice Feed captions & lock-screen alerts.'],
-            ['6 · LOCATION_PIN', '[4B latE7][4B lonE7][2B altM][1B labelLen <= 32][UTF-8 label]', 'Encrypted crew rally / meeting-point pin broadcast 2× across rooms for instant plotting on the offline Crew Map widget.'],
+            ['1 · CLIP_FRAME', '[1B codecId][2B frameIndex][1B flags (bit0=isRepair, bit1=hasTarget)][opt 2B targetSenderId][opusBytes]', 'Played live immediately (with In-Band FEC/PLC). Helper swarm repairs seal under the helper’s own senderId + targetSenderId (zero key/nonce spoofing).'],
+            ['2 · CLIP_END', '[1B codecId][2B totalFrames][2B durationMs] + opt [16B framesDigest16][64B Ed25519 sig]', 'Transmitted 2× (40 ms apart) on PTT release (~109 B signed) to verify all frame hashes and trigger immediate gap repair.'],
+            ['3 · CLIP_NACK', '[2B targetSenderId][2B baseFrameIndex][4B missingBitmask]', 'Jittered 32-bit selective-repeat bitmask fulfilled by sender, caching peers, or Yodel Base Swarm NACK Cache.'],
+            ['4 · BEACON', '[1B bat][1B nameLen][callsign] + opt [flags][GPS][4B inventoryHash][134B signed DeviceCert]', 'Presence heartbeat with opt-in AES-256-GCM GPS (~1.1 cm), netsplit inventory hash, and root-signed Ed25519 DeviceCert for 3-tier trust & spoof guard.'],
+            ['5 · CLIP_TRANSCRIPT', '[1B textLen <= 160][UTF-8 caption] + opt [64B Ed25519 sig]', 'Transmitted 2× (40 ms apart, ~149 B signed) after CLIP_END for searchable Voice Feed captions, Pebble wrist HUD & lock-screen alerts.'],
+            ['6 · LOCATION_PIN', '[4B latE7][4B lonE7][2B altM][1B labelLen <= 32][UTF-8 label] + opt [64B Ed25519 sig]', 'Signed encrypted rally pin broadcast 2× across rooms for instant plotting on the offline Crew Map & radar.'],
+            ['7 · MEDIA_CHUNK', '[1B fmt|flags][2B chunkIdx][opt 2B targetSenderId][chunkBytes]', 'Dual-tier progressive images (WebP/AVIF/JPEG): <= 5 KB on SF7 (<= 2 KB SF10), <= 512 KB HD over IP uplink; strictly yields to live PTT.'],
+            ['8 · MEDIA_END', '[1B fmt|tier][2B chunks][4B totalBytes][2B W][2B H][4B CRC32][caption] + opt [64B sig]', 'Transmitted 2× to verify IEEE CRC-32 integrity and upgrade existing LoRa preview thumbnails to HD in-place.'],
+            ['9 · SYNC_INVENTORY', '[1B pageIdx][1B count <= 25][count × (2B senderId, 2B msgId, 1B kind)]', 'Rolling 50-msg / 6h netsplit catch-up manifest exchanged when peer BEACON inventoryHash diverges.'],
+            ['10 · SYNC_REQUEST', '[2B targetSenderId][1B count <= 24][count × (2B senderId, 2B msgId, 1B kind)]', 'Polite catch-up request: full auto-backfill over IP uplink; lightweight captions & pins only over LoRa until user taps SYNC.'],
           ].map(([name, layout, desc]) => (
             <div
               key={name}
@@ -107,15 +112,18 @@ export function ProtocolPage() {
             )
           </h2>
           <p className="mt-2 text-xs leading-relaxed text-[var(--yodel-text-secondary)]">
-            Zero-server offline pairing with no manual typing. Scanning a Yodel QR with any stock
-            phone camera opens:
+            Zero-server offline pairing with explicit Crew Invite confirmation modal before any
+            local config changes. Scanning a Yodel QR opens:
           </p>
           <pre className="mt-3 overflow-x-auto rounded-xl border border-[var(--yodel-border)] bg-[var(--yodel-bg)] p-3 font-mono text-[11px] text-[var(--yodel-live)]">
 {`yodel://crew/v1?p=<base64url({
   "v": 1,
-  "pass": "open-mesh",
+  "pass": "<130-bit CSPRNG key>",
   "prof": "SF7",
   "kbps": 8,
+  "mtxt": true,
+  "srvName": "Yodel Base",
+  "srvUrl": "wss://base.example.com/ws",
   "rooms": [[101, "#MAIN"], [102, "#SQUAD"]],
   "wake": [["Hey Main", "hey main", "SPEAK_IN_ROOM", 101, 1]]
 })>`}

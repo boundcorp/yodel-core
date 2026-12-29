@@ -6,7 +6,7 @@
 
 ## 🔴 High-Priority Decisions (Reply Anytime to Steer the Grind)
 
-*(Zero open high-priority blockers — both iOS TestFlight `v0.1.0 (1)` and Google Play Internal Testing `v0.1.0 (2)` are LIVE and 100% CI-automated!)*
+*(Zero open high-priority blockers — both iOS TestFlight `v0.1.0 (2)` and Google Play Internal Testing `v0.1.0 (3)` (`releaseStatus=completed`) are LIVE and 100% CI-automated!)*
 
 ---
 

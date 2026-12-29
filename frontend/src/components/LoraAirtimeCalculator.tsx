@@ -73,10 +73,11 @@ const MEASURED_OPUS_BYTES: Record<BitrateKbps, number> = {
  * Semtech SX1262 / LR1110 exact LoRa Time-on-Air calculation (ms)
  * Explicit header (H=0), CRC enabled (CRC=1), LDRO enabled when T_sym >= 16 ms.
  */
-function loraTimeOnAirMs(profile: ProfileSpec, payloadBytes: number): number {
+function loraTimeOnAirMs(profile: ProfileSpec, payloadBytes: number, preambleOverride?: number): number {
   const tSymMs = Math.pow(2, profile.sf) / profile.bwKhz;
   const ldro = tSymMs >= 16.0 ? 1 : 0;
-  const tPreambleMs = (profile.preamble + 4.25) * tSymMs;
+  const preamble = preambleOverride ?? profile.preamble;
+  const tPreambleMs = (preamble + 4.25) * tSymMs;
   const numerator = 8 * payloadBytes - 4 * profile.sf + 28 + 16;
   const denom = 4 * (profile.sf - 2 * ldro);
   const payloadSym = 8 + Math.max(Math.ceil(numerator / denom) * (profile.cr + 4), 0);
@@ -88,20 +89,27 @@ export function LoraAirtimeCalculator() {
   const [kbps, setKbps] = useState<BitrateKbps>(8);
   const [hops, setHops] = useState<number>(2);
   const [durationSec, setDurationSec] = useState<number>(4);
+  const [useCadExtendedPreamble, setUseCadExtendedPreamble] = useState<boolean>(false);
 
   const profile = PROFILES.find((p) => p.id === profileId) ?? PROFILES[0];
+  const activePreamble =
+    profile.id === 'SF10_250' && useCadExtendedPreamble ? 150 : profile.preamble;
 
   const stats = useMemo(() => {
     const opusBytes = MEASURED_OPUS_BYTES[kbps];
-    // 12B Yodel header + 12B GCM tag + 4B ClipFrame subheader = 28B; Meshtastic adds ~16B protobuf + "YD"
-    const overheadBytes = 28 + (profile.isMeshtastic ? 16 : 0);
+    // 12B Yodel header + 12B GCM tag + 4B ClipFrame subheader = 28B.
+    // Meshtastic adds 16B LoRa OTA header + ~18B PRIVATE_APP protobuf & "YD" magic = ~34B.
+    const meshOverhead = profile.isMeshtastic ? 34 : 0;
+    const overheadBytes = 28 + meshOverhead;
     const wireFrameBytes = opusBytes + overheadBytes;
-    const frameToaMs = loraTimeOnAirMs(profile, wireFrameBytes);
+    const frameToaMs = loraTimeOnAirMs(profile, wireFrameBytes, activePreamble);
 
     const frameCount = Math.round((durationSec * 1000) / 60);
-    // 2x CLIP_END (~33B) + 2x CLIP_TRANSCRIPT (~88B)
-    const endToaMs = loraTimeOnAirMs(profile, 33 + (profile.isMeshtastic ? 16 : 0)) * 2;
-    const captionToaMs = loraTimeOnAirMs(profile, 88 + (profile.isMeshtastic ? 16 : 0)) * 2;
+    // Wire v3 signed control packets:
+    // 2x CLIP_END (12B hdr + 5B base + 16B digest + 64B Ed25519 sig + 12B GCM = 109B)
+    // 2x CLIP_TRANSCRIPT (12B hdr + 1B len + ~60B UTF-8 + 64B Ed25519 sig + 12B GCM = 149B)
+    const endToaMs = loraTimeOnAirMs(profile, 109 + meshOverhead, activePreamble) * 2;
+    const captionToaMs = loraTimeOnAirMs(profile, 149 + meshOverhead, activePreamble) * 2;
 
     const singleHopClipSec = (frameCount * frameToaMs + endToaMs + captionToaMs) / 1000;
     const totalMeshAirSec = singleHopClipSec * hops;
@@ -120,11 +128,20 @@ export function LoraAirtimeCalculator() {
         color: 'text-[var(--yodel-repaired)]',
         detail: `${frameToaMs.toFixed(1)} ms per 60 ms frame streams with a brief jitter buffer and automatic selective-NACK repair.`,
       };
+    } else if (profile.id === 'MESH_LONG_FAST') {
+      modeVerdict = {
+        label: 'TEXT-ONLY DEFAULT (mtxt)',
+        color: 'text-[var(--yodel-repairing)]',
+        detail: `${frameToaMs.toFixed(0)} ms/frame on ${profile.label} (+34 B Meshtastic OTA/Protobuf overhead): Yodel defaults to Crew Text-Only (captions + GPS + pins) to protect shared town meshes; optional audio paces at 650 ms/pkt.`,
+      };
     } else {
       modeVerdict = {
-        label: 'ASYNC CLIP + INSTANT CAPTIONS',
+        label: activePreamble === 150 ? 'AUTO-CAD WAKE + LONG RANGE' : 'ASYNC CLIP + INSTANT CAPTIONS',
         color: 'text-[var(--yodel-repairing)]',
-        detail: `${frameToaMs.toFixed(0)} ms/frame on ${profile.label}: captions arrive immediately while audio paces politely at 650 ms/pkt to protect shared town mesh airtime.`,
+        detail:
+          activePreamble === 150
+            ? `${frameToaMs.toFixed(0)} ms/frame with 150-sym (614 ms) CAD wake preamble — wakes sleeping SF7/500k pucks on their 500 ms LR1110 CAD peek for emergency captions, pins, and short deep-range clips.`
+            : `${frameToaMs.toFixed(0)} ms/frame on ${profile.label}: signed CLIP_TRANSCRIPT captions arrive first while audio frames transfer asynchronously with selective NACK repair.`,
       };
     }
 
@@ -138,7 +155,7 @@ export function LoraAirtimeCalculator() {
       dutyRatio,
       modeVerdict,
     };
-  }, [profile, kbps, hops, durationSec]);
+  }, [profile, kbps, hops, durationSec, activePreamble]);
 
   return (
     <section className="rounded-2xl border border-[var(--yodel-beacon)]/40 bg-[var(--yodel-surface)] p-6">
@@ -180,6 +197,19 @@ export function LoraAirtimeCalculator() {
                 );
               })}
             </div>
+            {profile.id === 'SF10_250' && (
+              <label className="mt-2.5 flex cursor-pointer items-center gap-2 rounded-lg border border-[var(--yodel-border)] bg-[var(--yodel-bg)] px-3 py-2 text-xs font-semibold text-[var(--yodel-text-secondary)]">
+                <input
+                  type="checkbox"
+                  checked={useCadExtendedPreamble}
+                  onChange={(e) => setUseCadExtendedPreamble(e.target.checked)}
+                  className="accent-[var(--yodel-beacon)]"
+                />
+                <span>
+                  Auto-CAD wake preamble (<code className="font-mono text-[var(--yodel-text)]">150 sym · 614 ms</code> for sleeping SF7 pucks)
+                </span>
+              </label>
+            )}
           </div>
 
           <div className="grid grid-cols-2 gap-3">
@@ -281,7 +311,7 @@ export function LoraAirtimeCalculator() {
                 {stats.singleHopClipSec.toFixed(1)}s / {stats.totalMeshAirSec.toFixed(1)}s
               </div>
               <div className="text-[10px] text-[var(--yodel-text-secondary)]">
-                incl. 2× END + 2× CAPTION
+                incl. 2× signed END (109B) + 2× CAP (149B)
               </div>
             </div>
 
