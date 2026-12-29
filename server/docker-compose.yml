@@ -13,6 +13,9 @@ services:
       - YODEL_OWNER_PASSWORD=${YODEL_OWNER_PASSWORD:-}
       - YODEL_CSRF_ORIGINS=${YODEL_CSRF_ORIGINS:-}
       - DJANGO_SECRET_KEY=${DJANGO_SECRET_KEY:-}
+      - YODEL_SERIAL_PORT=${YODEL_SERIAL_PORT:-}
+      - YODEL_SERIAL_BAUD=${YODEL_SERIAL_BAUD:-115200}
+      - YODEL_SERIAL_SF10=${YODEL_SERIAL_SF10:-0}
     volumes:
       - yodel_base_data:/data
       - yodel_stt_models:/data/stt-models

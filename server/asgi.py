@@ -41,6 +41,7 @@ from django.http import parse_cookie
 from yodel_django.background_stt import BACKGROUND_STT
 from yodel_django.config_loader import sync_toml_to_db
 from yodel_django.models import Crew, ServerConfig
+from yodel_django.rf_gateway import RF_GATEWAY, SWARM_NACK_CACHE
 from yodel_django.views import _get_bot_identity
 
 # Ensure DB schema + yodel-base.toml config reconciliation run cleanly at boot
@@ -65,6 +66,30 @@ BACKGROUND_STT.configure_runtime(
 yodel_base.BROKER.add_wire_observer(BACKGROUND_STT.on_wire_packet)
 _bg_synced = BACKGROUND_STT.sync_from_django_db(_get_bot_identity())
 print(f"[yodel-base] phone-only background STT ready ({_bg_synced} invited crew(s); blind by default)", flush=True)
+
+SWARM_NACK_CACHE.configure_broadcast(
+    lambda topic, wire: yodel_base.BROKER.broadcast_wire(topic, wire, source="swarm_cache")
+)
+yodel_base.BROKER.add_wire_observer(SWARM_NACK_CACHE.on_wire_packet)
+
+_serial_port = os.environ.get("YODEL_SERIAL_PORT", "").strip()
+_serial_baud = int(os.environ.get("YODEL_SERIAL_BAUD", "115200") or "115200")
+_serial_sf10 = os.environ.get("YODEL_SERIAL_SF10", "0").strip() in ("1", "true", "yes")
+if _serial_port:
+    RF_GATEWAY.port = _serial_port
+    RF_GATEWAY.baud = _serial_baud
+    RF_GATEWAY.default_sf10 = _serial_sf10
+    RF_GATEWAY.enabled = True
+
+
+async def _broadcast_rf_packet_to_active_topics(wire: bytes) -> None:
+    topics = set(yodel_base.BROKER.raw_clients.keys()) | set(yodel_base.BROKER.console_clients.keys())
+    for topic in list(topics):
+        await yodel_base.BROKER.broadcast_wire(topic, wire, source="rf")
+
+
+RF_GATEWAY.configure_hooks(broadcast_rf_to_ip=_broadcast_rf_packet_to_active_topics)
+yodel_base.BROKER.add_wire_observer(RF_GATEWAY.on_ip_wire_packet)
 
 django_http_app = get_asgi_application()
 
@@ -364,8 +389,10 @@ async def application(scope, receive, send):
         while True:
             msg = await receive()
             if msg["type"] == "lifespan.startup":
+                RF_GATEWAY.start()
                 await send({"type": "lifespan.startup.complete"})
             elif msg["type"] == "lifespan.shutdown":
+                await RF_GATEWAY.stop()
                 await send({"type": "lifespan.shutdown.complete"})
                 return
         return

@@ -28,6 +28,16 @@ from .background_stt import (
     open_with_room_key,
     seal_with_room_key,
 )
+from .rf_gateway import (
+    SWARM_NACK_CACHE,
+    TYPE_CLIP_NACK,
+    SwarmNackCache,
+    T1000eSerialGateway,
+    crc8_smbus,
+    format_serial_tx_command,
+    packet_dedup_key,
+    parse_serial_rx_frame,
+)
 from .identity_v3 import (
     DEVICE_CERT_BYTES,
     DeviceCert,
@@ -508,3 +518,163 @@ class PhoneOnlyBackgroundSttTests(TestCase):
         self.assertFalse(r_rev.json()["botSttActive"])
         self.assertFalse(BACKGROUND_STT.is_topic_active(topic))
         self.assertEqual(BACKGROUND_STT.active_topic_count, 0)
+
+
+class RfGatewayAndSwarmNackCacheTests(TestCase):
+    """Tests for Yodel Base USB-Serial T1000-E Gateway Driver & Swarm NACK Cache (Watch #3 Tick 12)."""
+
+    def test_crc8_yrx2_ytx10_codec_and_tamper_rejection(self):
+        self.assertEqual(crc8_smbus(b"123456789"), 0xF4)
+        rkey = derive_room_key_v2("rf-pass", 101)
+        wire = seal_with_room_key(rkey, TYPE_CLIP_FRAME, 101, 0xA001, 12, b"\x02\x00\x00\x00ABCD", salt=55)
+
+        cmd7 = format_serial_tx_command(wire, sf10=False)
+        cmd10 = format_serial_tx_command(wire, sf10=True)
+        self.assertTrue(cmd7.startswith("YTX,") and cmd7.endswith("\n") and "*" in cmd7)
+        self.assertTrue(cmd10.startswith("YTX10,") and cmd10.endswith("\n") and "*" in cmd10)
+
+        body = f"YRX2,445566,10,-109,-18,{wire.hex().upper()}"
+        yrx2 = f"{body}*{crc8_smbus(body.encode('ascii')):02X}\n"
+        parsed = parse_serial_rx_frame(yrx2)
+        self.assertIsNotNone(parsed)
+        ts_ms, sf, rssi, snr, rx_wire = parsed
+        self.assertEqual((ts_ms, sf, rssi, snr, rx_wire), (445566, 10, -109, -4.5, wire))
+
+        # Flip 1 char -> CRC-8 must reject
+        bad = yrx2[:-2] + ("0\n" if yrx2[-2] != "0" else "1\n")
+        self.assertIsNone(parse_serial_rx_frame(bad))
+
+        # Legacy YRX remains supported
+        leg = parse_serial_rx_frame(f"YRX,-80,24,{wire.hex().upper()}\n")
+        self.assertEqual(leg, (None, 7, -80, 6.0, wire))
+
+    def test_serial_gateway_loop_safe_rf_ip_bridge_and_mtu_filter(self):
+        gw = T1000eSerialGateway(port="/dev/ttyACM0", baud=115200, default_sf10=False)
+        ip_received = []
+        serial_written = []
+
+        async def _to_ip(wire: bytes):
+            ip_received.append(wire)
+
+        gw.configure_hooks(broadcast_rf_to_ip=_to_ip, serial_write_fn=lambda s: serial_written.append(s))
+
+        rkey = derive_room_key_v2("rf-pass", 101)
+        rf_wire = seal_with_room_key(rkey, TYPE_CLIP_FRAME, 101, 0xA001, 9, b"\x02\x00\x00\x00HELLO", salt=77, max_hops=2)
+        body = f"YRX2,1000,7,-82,28,{rf_wire.hex().upper()}"
+        yrx2 = f"{body}*{crc8_smbus(body.encode('ascii')):02X}\n"
+
+        # IP-originated packet (<= 220B) + oversized IP HD media (> 220B)
+        ip_wire = seal_with_room_key(rkey, TYPE_CLIP_FRAME, 101, 0xB002, 10, b"\x02\x00\x01\x00WORLD", salt=88, max_hops=2)
+        oversized_hd = seal_with_room_key(rkey, 7, 101, 0xB002, 11, b"\x01\x00\x00\x02" + (b"\x55" * 240), salt=89, max_hops=2)
+        self.assertGreater(len(oversized_hd), 220)
+
+        async def _run():
+            # 1. RF -> IP forwards once with hopCount incremented 0 -> 1
+            self.assertTrue(await gw.handle_serial_line(yrx2))
+            # Duplicate RF copy is dropped by FNV-1a dedup
+            self.assertFalse(await gw.handle_serial_line(yrx2))
+            # Echoing that exact RF packet back from IP (source="rf" OR dedup) never transmits to serial
+            self.assertFalse(await gw.on_ip_wire_packet("t", ip_received[0], source="rf"))
+            self.assertFalse(await gw.on_ip_wire_packet("t", ip_received[0], source="ip"))
+            # 2. Fresh IP packet forwards to serial with YTX + CRC8 and hopCount incremented
+            self.assertTrue(await gw.on_ip_wire_packet("t", ip_wire, source="ip"))
+            # 3. Oversized >220B HD media packet is blocked from LoRa
+            self.assertFalse(await gw.on_ip_wire_packet("t", oversized_hd, source="ip"))
+
+        asyncio.run(_run())
+        self.assertEqual(len(ip_received), 1)
+        self.assertEqual((ip_received[0][7] >> 4) & 0x0F, 1)  # hopCount incremented 0 -> 1
+        self.assertEqual(packet_dedup_key(ip_received[0]), packet_dedup_key(rf_wire))
+        self.assertEqual(len(serial_written), 1)
+        self.assertTrue(serial_written[0].startswith("YTX,"))
+        self.assertEqual(gw.tx_rf_packets, 1)
+        self.assertEqual(gw.tx_rf_dropped_mtu, 1)
+
+    def test_serial_gateway_backpressure_and_crc_error_telemetry(self):
+        gw = T1000eSerialGateway(port="/dev/ttyACM0")
+        written = []
+        gw.configure_hooks(broadcast_rf_to_ip=lambda _w: asyncio.sleep(0), serial_write_fn=lambda s: written.append(s))
+        rkey = derive_room_key_v2("rf-pass", 101)
+        pkt = seal_with_room_key(rkey, TYPE_CLIP_FRAME, 101, 0x1111, 2, b"\x02\x00\x00\x00DATA", salt=301, max_hops=2)
+
+        async def _run():
+            # Puck reports queue depth 7/8 -> gateway applies backpressure and refuses TX
+            self.assertTrue(await gw.handle_serial_line("YOK,Q,7,8\n"))
+            self.assertFalse(await gw.on_ip_wire_packet("t", pkt, source="ip"))
+            self.assertEqual(gw.tx_rf_dropped_backpressure, 1)
+            # Puck finishes 3 TX frames -> queue drops to 4/8 -> TX succeeds
+            await gw.handle_serial_line("YOK,TX,40,1200\n")
+            await gw.handle_serial_line("YOK,TX,40,1250\n")
+            await gw.handle_serial_line("YOK,TX,40,1300\n")
+            self.assertTrue(await gw.on_ip_wire_packet("t", pkt, source="ip"))
+            # Bad CRC line increments crc_errors
+            self.assertFalse(await gw.handle_serial_line("YERR,BAD_CRC\n"))
+            self.assertFalse(await gw.handle_serial_line("YRX2,1,7,-80,20,AABBCC*00\n"))
+
+        asyncio.run(_run())
+        self.assertEqual(len(written), 1)
+        self.assertEqual(gw.crc_errors, 2)
+
+    def test_swarm_nack_cache_replays_exact_missing_frames_for_invited_crew(self):
+        bot = BackgroundSttBot(grace_sec=10.0)
+        topic = bot.register_crew("alpha-crew", key_epoch=1, passphrase="swarm-pass")
+        cache = SwarmNackCache(stt_bot=bot)
+        replayed = []
+
+        async def _bcast(t: str, w: bytes):
+            replayed.append((t, w))
+
+        cache.configure_broadcast(_bcast)
+        rkey = derive_room_key_v2("swarm-pass", 101)
+        orig_wires = {}
+        for idx in range(5):
+            pl = struct.pack(">BHB", CODEC_OPUS_8K, idx, 0) + bytes([0xAA, idx, 0xBB])
+            orig_wires[idx] = seal_with_room_key(rkey, TYPE_CLIP_FRAME, 101, 0xCAFE, 44, pl, salt=500 + idx, max_hops=2)
+
+        # Receiver requests missing frames 1 and 3 via 8-byte 32-bit CLIP_NACK bitmask (0b01010 = 0x0A)
+        nack_pl = struct.pack(">HHI", 0xCAFE, 0, (1 << 1) | (1 << 3))
+        nack_wire = seal_with_room_key(rkey, TYPE_CLIP_NACK, 101, 0xBEEF, 44, nack_pl, salt=900, max_hops=2)
+
+        async def _run():
+            for idx in range(5):
+                await cache.on_wire_packet(topic, orig_wires[idx])
+            await cache.on_wire_packet(topic, nack_wire)
+
+        asyncio.run(_run())
+        self.assertEqual(cache.nacks_repaired, 1)
+        self.assertEqual(cache.frames_replayed, 2)
+        self.assertEqual(len(replayed), 2)
+        got_indices = []
+        for t, rw in replayed:
+            self.assertEqual(t, topic)
+            opened = open_with_room_key(rkey, rw)
+            self.assertIsNotNone(opened)
+            hdr, pt = opened
+            self.assertEqual(hdr["sender_id"], 0xCAFE)  # authentic original sender preserved!
+            self.assertEqual(hdr["hop_count"], 1)       # blind-relay safe hop increment
+            _, fidx, _ = struct.unpack(">BHB", pt[:4])
+            got_indices.append(fidx)
+        self.assertEqual(got_indices, [1, 3])
+
+    def test_swarm_nack_cache_stays_strictly_blind_for_uninvited_topic(self):
+        bot = BackgroundSttBot(grace_sec=10.0)
+        cache = SwarmNackCache(stt_bot=bot)
+        replayed = []
+
+        async def _bcast(t: str, w: bytes):
+            replayed.append((t, w))
+
+        cache.configure_broadcast(_bcast)
+        topic = compute_crew_topic_hex("blind-crew")
+        rkey = derive_room_key_v2("blind-crew", 101)
+        frame = seal_with_room_key(rkey, TYPE_CLIP_FRAME, 101, 0xCAFE, 7, b"\x02\x00\x00\x00DATA", salt=10)
+        nack = seal_with_room_key(rkey, TYPE_CLIP_NACK, 101, 0xBEEF, 7, struct.pack(">HHI", 0xCAFE, 0, 1), salt=11)
+
+        async def _run():
+            await cache.on_wire_packet(topic, frame)
+            await cache.on_wire_packet(topic, nack)
+
+        asyncio.run(_run())
+        self.assertEqual(cache.cached_clip_count, 0)
+        self.assertEqual(cache.blind_nacks_ignored, 1)
+        self.assertEqual(len(replayed), 0)

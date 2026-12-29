@@ -14,6 +14,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
 from .background_stt import BACKGROUND_STT
+from .rf_gateway import RF_GATEWAY, SWARM_NACK_CACHE
 from .identity_v3 import (
     DeviceCert,
     ServerBotIdentity,
@@ -171,6 +172,12 @@ def healthz_view(_request: HttpRequest) -> JsonResponse:
             ],
             "backgroundSttTopics": BACKGROUND_STT.active_topic_count,
             "backgroundSttTranscribed": BACKGROUND_STT.clips_transcribed,
+            "swarmCache": {
+                "cachedClips": SWARM_NACK_CACHE.cached_clip_count,
+                "nacksRepaired": SWARM_NACK_CACHE.nacks_repaired,
+                "framesReplayed": SWARM_NACK_CACHE.frames_replayed,
+            },
+            "rfGateway": RF_GATEWAY.status_dict(),
             **stats,
         }
     )
@@ -200,6 +207,7 @@ def server_info_view(_request: HttpRequest) -> JsonResponse:
             "publicCrews": pub_crews,
             "botIdentity": bot_id.public_dict(cfg.name),
             "backgroundSttTopics": BACKGROUND_STT.active_topic_count,
+            "rfGateway": RF_GATEWAY.status_dict(),
             "stt": stats["stt"],
             "opus": stats["opus"],
         }
@@ -715,6 +723,9 @@ def crew_roster_view(request: HttpRequest, slug: str) -> JsonResponse:
         passphrase=crew.passphrase,
         epoch_key=unwrapped_bot_key,
     )
+    if not bot_stt_active:
+        from .background_stt import compute_crew_topic_hex
+        SWARM_NACK_CACHE.purge_topic(compute_crew_topic_hex(crew.passphrase))
 
     return JsonResponse(
         {

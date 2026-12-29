@@ -10,6 +10,7 @@ RUN pip install --no-cache-dir \
     aiohttp \
     cryptography \
     numpy \
+    pyserial \
     faster-whisper
 
 WORKDIR /app

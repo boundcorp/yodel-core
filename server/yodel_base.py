@@ -445,6 +445,7 @@ class CrewBroker:
         wire: bytes,
         exclude_raw: Optional[web.WebSocketResponse] = None,
         exclude_console: Optional[ConsoleSession] = None,
+        source: str = "ip",
     ) -> None:
         self.total_relayed += 1
         q = self.recent_packets.setdefault(topic, deque(maxlen=400))
@@ -474,6 +475,8 @@ class CrewBroker:
 
         for obs in list(self._wire_observers):
             try:
+                await obs(topic, wire, source)
+            except TypeError:
                 await obs(topic, wire)
             except Exception as exc:
                 print(f"[yodel-base] wire observer error: {exc}", flush=True)
