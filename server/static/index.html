@@ -1,139 +1,675 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Yodel Base · Voice Mesh Radio Console</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
   <style>
     :root {
-      --bg: #0b1016; --surface: #151e28; --panel: #1e2b3a; --border: #2e4054;
-      --text: #f4f7fa; --muted: #a8bbd0; --beacon: #ff6a2b; --live: #2ceaa3; --cyan: #38bdf8;
+      --bg: #0b1016;
+      --surface: #141d27;
+      --panel: #1b2735;
+      --panel-hover: #223244;
+      --border: #2a3c50;
+      --text: #f4f7fa;
+      --muted: #9eb3c8;
+      --beacon: #ff6a2b;
+      --beacon-soft: rgba(255, 106, 43, 0.14);
+      --live: #2ceaa3;
+      --live-soft: rgba(44, 234, 163, 0.12);
+      --cyan: #38bdf8;
+      --cyan-soft: rgba(56, 189, 248, 0.10);
+      --danger: #f87171;
+      --shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+    }
+    html[data-theme="light"] {
+      --bg: #eef3f8;
+      --surface: #ffffff;
+      --panel: #f4f7fb;
+      --panel-hover: #e7eef6;
+      --border: #cbd7e6;
+      --text: #0f1722;
+      --muted: #52677f;
+      --beacon: #e85518;
+      --beacon-soft: rgba(232, 85, 24, 0.10);
+      --live: #0d9e6b;
+      --live-soft: rgba(13, 158, 107, 0.10);
+      --cyan: #0284c7;
+      --cyan-soft: rgba(2, 132, 199, 0.08);
+      --danger: #dc2626;
+      --shadow: 0 8px 24px rgba(15, 23, 34, 0.08);
     }
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: Inter, system-ui, sans-serif; background: var(--bg); color: var(--text); }
-    .wrap { max-width: 820px; margin: 0 auto; padding: 20px 16px 40px; }
-    .hdr { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
-    .title { font-size: 20px; font-weight: 900; letter-spacing: 0.04em; }
-    .sub { font-family: ui-monospace, monospace; font-size: 11px; color: var(--cyan); }
-    .pill { font-family: ui-monospace, monospace; font-size: 11px; font-weight: 800; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); }
-    .pill.ok { border-color: var(--live); color: var(--live); }
-    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 16px; margin-bottom: 14px; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
-    label { display: block; font-family: ui-monospace, monospace; font-size: 10px; color: var(--muted); margin-bottom: 4px; text-transform: uppercase; }
-    input, select { width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; font-size: 13px; }
-    button { cursor: pointer; font-weight: 800; border-radius: 12px; border: 1px solid var(--border); background: var(--panel); color: var(--text); padding: 10px 14px; font-size: 13px; }
-    .ptt { width: 100%; height: 92px; border-radius: 18px; border: 2px solid var(--beacon); background: rgba(255,106,43,0.14); color: var(--beacon); font-size: 18px; letter-spacing: 0.06em; user-select: none; touch-action: none; }
-    .ptt.active { background: var(--beacon); color: #0b1016; box-shadow: 0 0 28px rgba(255,106,43,0.45); }
-    .row { display: flex; gap: 8px; margin-top: 10px; align-items: center; }
-    .feed { display: flex; flex-direction: column; gap: 10px; max-height: 380px; overflow-y: auto; }
-    .item { background: var(--bg); border: 1px solid var(--border); border-left: 4px solid var(--live); border-radius: 12px; padding: 10px 12px; }
-    .item.out { border-left-color: var(--beacon); }
-    .item-meta { font-family: ui-monospace, monospace; font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; }
-    .item-body { margin-top: 5px; font-size: 14px; }
-    .item img { margin-top: 8px; max-width: 100%; border-radius: 10px; border: 1px solid var(--border); }
-    .item-quote { margin-top: 6px; padding: 6px 10px; border-radius: 8px; background: rgba(56,189,248,0.08); border: 1px solid rgba(56,189,248,0.22); font-size: 13px; color: var(--text); }
+    body {
+      margin: 0;
+      font-family: Inter, system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    .app {
+      max-width: 1220px;
+      margin: 0 auto;
+      padding: 16px 16px 32px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    /* Header */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 12px 16px;
+      box-shadow: var(--shadow);
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-title { font-size: 18px; font-weight: 900; letter-spacing: 0.06em; line-height: 1.1; }
+    .brand-sub { font-family: ui-monospace, SFMono-Regular, monospace; font-size: 10px; color: var(--beacon); letter-spacing: 0.12em; font-weight: 700; }
+    .top-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      font-family: ui-monospace, monospace; font-size: 11px; font-weight: 800;
+      padding: 6px 11px; border-radius: 999px;
+      border: 1px solid var(--border); background: var(--panel); color: var(--muted);
+    }
+    .pill.ok { border-color: var(--live); color: var(--live); background: var(--live-soft); }
+    .pill.stt { border-color: var(--cyan); color: var(--cyan); background: var(--cyan-soft); }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+    .icon-btn {
+      cursor: pointer; font-weight: 700; font-size: 12px;
+      padding: 7px 11px; border-radius: 10px;
+      border: 1px solid var(--border); background: var(--panel); color: var(--text);
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .icon-btn:hover { background: var(--panel-hover); }
+    .icon-btn.active { border-color: var(--beacon); color: var(--beacon); background: var(--beacon-soft); }
+    .icon-btn.ok { border-color: var(--live); color: var(--live); background: var(--live-soft); }
+
+    /* Main 2-column workspace */
+    .workspace {
+      display: grid;
+      grid-template-columns: 370px 1fr;
+      gap: 14px;
+      align-items: start;
+    }
+    @media (max-width: 920px) {
+      .workspace { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 15px;
+      box-shadow: var(--shadow);
+    }
+    .stack { display: flex; flex-direction: column; gap: 14px; }
+    .sec-label {
+      font-family: ui-monospace, monospace;
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.1em;
+      color: var(--muted);
+      text-transform: uppercase;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+
+    /* Room pills */
+    .rooms { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .room-btn {
+      position: relative;
+      cursor: pointer;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: var(--text);
+      font-weight: 800; font-size: 13px;
+      transition: all 0.15s;
+    }
+    .room-btn:hover { background: var(--panel-hover); }
+    .room-btn.active {
+      border-color: var(--beacon);
+      background: var(--beacon-soft);
+      color: var(--beacon);
+      box-shadow: 0 0 0 1px var(--beacon) inset;
+    }
+    .room-id { font-family: ui-monospace, monospace; font-size: 10px; opacity: 0.7; }
+    .unread-badge {
+      position: absolute; top: -5px; right: -5px;
+      background: var(--live); color: #07120e;
+      font-family: ui-monospace, monospace; font-size: 10px; font-weight: 900;
+      min-width: 18px; height: 18px; border-radius: 999px;
+      display: none; align-items: center; justify-content: center; padding: 0 5px;
+    }
+    .unread-badge.show { display: inline-flex; }
+
+    /* PTT Deck */
+    .ptt-deck {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      padding: 6px 0 2px;
+    }
+    .speaker-banner {
+      width: 100%;
+      padding: 8px 12px;
+      border-radius: 10px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      font-family: ui-monospace, monospace;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .speaker-banner.rx { border-color: var(--live); color: var(--live); background: var(--live-soft); }
+    .speaker-banner.tx { border-color: var(--beacon); color: var(--beacon); background: var(--beacon-soft); }
+
+    .ptt-btn {
+      width: 100%;
+      height: 112px;
+      border-radius: 20px;
+      border: 2px solid var(--beacon);
+      background: linear-gradient(180deg, rgba(255,106,43,0.18), rgba(255,106,43,0.06));
+      color: var(--beacon);
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      user-select: none;
+      touch-action: none;
+      transition: transform 0.08s, box-shadow 0.15s, background 0.15s;
+    }
+    .ptt-btn:hover { background: linear-gradient(180deg, rgba(255,106,43,0.24), rgba(255,106,43,0.10)); }
+    .ptt-btn.active {
+      background: var(--beacon);
+      color: #0b1016;
+      transform: scale(0.985);
+      box-shadow: 0 0 36px rgba(255, 106, 43, 0.5);
+    }
+    .ptt-main { font-size: 19px; font-weight: 900; letter-spacing: 0.06em; }
+    .ptt-hint { font-family: ui-monospace, monospace; font-size: 11px; opacity: 0.85; font-weight: 700; }
+
+    .vu-wrap {
+      width: 100%;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--panel);
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+    .vu-bar {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--live), var(--cyan), var(--beacon));
+      transition: width 0.06s linear;
+    }
+
+    .quick-grid {
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+    .qbtn {
+      cursor: pointer;
+      padding: 9px 8px;
+      border-radius: 11px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: var(--text);
+      font-size: 11px;
+      font-weight: 800;
+      text-align: center;
+      transition: all 0.15s;
+    }
+    .qbtn:hover { background: var(--panel-hover); border-color: var(--cyan); }
+
+    /* Crew Settings */
+    .settings-grid { display: flex; flex-direction: column; gap: 10px; }
+    label { display: block; font-family: ui-monospace, monospace; font-size: 10px; color: var(--muted); margin-bottom: 4px; text-transform: uppercase; font-weight: 700; }
+    input, select {
+      width: 100%; background: var(--bg); color: var(--text);
+      border: 1px solid var(--border); border-radius: 10px;
+      padding: 9px 11px; font-size: 13px; font-family: inherit;
+    }
+    input:focus { outline: none; border-color: var(--cyan); }
+    .primary-btn {
+      cursor: pointer; width: 100%; padding: 10px; border-radius: 11px;
+      border: 1px solid var(--beacon); background: var(--beacon-soft); color: var(--beacon);
+      font-weight: 800; font-size: 12px; letter-spacing: 0.04em;
+    }
+    .primary-btn:hover { background: var(--beacon); color: #0b1016; }
+
+    /* Active Crew Roster */
     .roster { display: flex; flex-wrap: wrap; gap: 8px; }
-    .peer { display: inline-flex; align-items: center; gap: 8px; padding: 7px 11px; border-radius: 10px; background: var(--bg); border: 1px solid var(--border); font-family: ui-monospace, monospace; font-size: 11px; }
-    .peer-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--live); box-shadow: 0 0 8px var(--live); }
-    .peer-meta { color: var(--muted); }
-    .replay-btn { margin-top: 8px; padding: 4px 10px; font-size: 11px; border-color: var(--live); color: var(--live); background: rgba(44,234,163,0.08); }
+    .peer {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 6px 11px; border-radius: 999px;
+      background: var(--panel); border: 1px solid var(--border);
+      font-family: ui-monospace, monospace; font-size: 11px;
+      cursor: pointer;
+    }
+    .peer:hover { border-color: var(--cyan); }
+    .peer-dot { width: 8px; height: 8px; border-radius: 50%; }
+    .peer-meta { color: var(--muted); font-size: 10px; }
+
+    /* Tabs */
+    .tab-bar {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; flex-wrap: wrap; margin-bottom: 12px;
+    }
+    .tabs { display: flex; gap: 6px; background: var(--panel); padding: 4px; border-radius: 12px; border: 1px solid var(--border); }
+    .tab {
+      cursor: pointer; padding: 6px 14px; border-radius: 8px;
+      border: none; background: transparent; color: var(--muted);
+      font-weight: 800; font-size: 12px; letter-spacing: 0.04em;
+    }
+    .tab.active { background: var(--surface); color: var(--text); box-shadow: 0 2px 6px rgba(0,0,0,0.2); }
+    .filter-toggle { font-family: ui-monospace, monospace; font-size: 11px; color: var(--muted); display: flex; align-items: center; gap: 6px; cursor: pointer; }
+    .filter-toggle input { width: auto; }
+
+    /* Feed */
+    .feed {
+      display: flex; flex-direction: column; gap: 10px;
+      height: 460px; overflow-y: auto; padding-right: 4px;
+    }
+    .empty-feed {
+      margin: auto; text-align: center; color: var(--muted);
+      font-size: 13px; padding: 40px 16px;
+    }
+    .msg {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--live);
+      border-radius: 14px;
+      padding: 11px 13px;
+      display: flex; flex-direction: column; gap: 7px;
+    }
+    .msg.out { border-left-color: var(--beacon); background: linear-gradient(90deg, var(--beacon-soft), var(--panel) 32%); }
+    .msg-hdr {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      font-family: ui-monospace, monospace; font-size: 11px;
+    }
+    .msg-who { display: flex; align-items: center; gap: 7px; font-weight: 900; }
+    .badge {
+      font-size: 9px; font-weight: 900; padding: 2px 6px; border-radius: 6px;
+      background: var(--surface); border: 1px solid var(--border); color: var(--cyan);
+      letter-spacing: 0.05em;
+    }
+    .badge.ok { color: var(--live); border-color: var(--live); }
+    .badge.beacon { color: var(--beacon); border-color: var(--beacon); }
+    .msg-ts { color: var(--muted); font-size: 10px; }
+    .msg-quote {
+      padding: 8px 11px; border-radius: 10px;
+      background: var(--surface); border: 1px solid var(--border);
+      font-size: 14px; line-height: 1.4; color: var(--text);
+    }
+    .msg-sub { font-family: ui-monospace, monospace; font-size: 11px; color: var(--muted); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .replay-btn {
+      cursor: pointer; padding: 4px 10px; border-radius: 8px;
+      border: 1px solid var(--live); background: var(--live-soft); color: var(--live);
+      font-family: ui-monospace, monospace; font-size: 11px; font-weight: 800;
+    }
+    .replay-btn:hover { background: var(--live); color: #07120e; }
+    .msg img {
+      max-width: 100%; max-height: 280px; object-fit: contain;
+      border-radius: 10px; border: 1px solid var(--border); cursor: zoom-in;
+    }
+
+    /* Composer */
+    .composer { display: flex; gap: 8px; margin-top: 12px; }
+    .composer input { flex: 1; }
+    .send-btn {
+      cursor: pointer; padding: 0 18px; border-radius: 10px;
+      border: 1px solid var(--cyan); background: var(--cyan-soft); color: var(--cyan);
+      font-weight: 900; font-size: 12px; letter-spacing: 0.05em;
+    }
+    .send-btn:hover { background: var(--cyan); color: #06131c; }
+
+    /* Map */
+    #mapWrap { display: none; flex-direction: column; gap: 8px; }
+    #mapWrap.active { display: flex; }
+    #map { width: 100%; height: 480px; border-radius: 12px; border: 1px solid var(--border); background: #0f1722; }
+    html[data-theme="dark"] .leaflet-tile-pane { filter: brightness(0.76) contrast(1.12) saturate(0.85); }
+    .map-hint { font-family: ui-monospace, monospace; font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; }
+
+    /* Lightbox */
+    .lightbox {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.86);
+      display: none; align-items: center; justify-content: center; z-index: 9999; padding: 24px;
+    }
+    .lightbox.open { display: flex; }
+    .lightbox img { max-width: 92vw; max-height: 88vh; border-radius: 14px; border: 2px solid var(--border); }
   </style>
 </head>
 <body>
-  <div class="wrap">
-    <div class="hdr">
-      <div>
-        <div class="title">YODEL BASE · VOICE CONSOLE</div>
-        <div class="sub">REALTIME LIBOPUS 8K · AES-256-GCM · ZERO-KNOWLEDGE CREW BROKER</div>
-      </div>
-      <div id="statusPill" class="pill">CONNECTING…</div>
-    </div>
-
-    <div class="card">
-      <div class="grid">
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <svg width="38" height="38" viewBox="0 0 128 128" fill="none" aria-label="Yodel Logo">
+          <rect x="4" y="4" width="120" height="120" rx="28" fill="#FF6A2B"/>
+          <path d="M41 44C47.5 36.8 55.3 33 64 33C72.7 33 80.5 36.8 87 44" stroke="#0B1016" stroke-width="7.5" stroke-linecap="round"/>
+          <path d="M51 54.5C54.8 50.2 59.2 48 64 48C68.8 48 73.2 50.2 77 54.5" stroke="#0B1016" stroke-width="7.5" stroke-linecap="round"/>
+          <path d="M64 60L77.5 76.5L64 89L50.5 76.5L64 60Z" fill="#0B1016"/>
+          <path d="M46 82L59.5 94.5V106H25L46 82Z" fill="#0B1016"/>
+          <path d="M82 82L103 106H68.5V94.5L82 82Z" fill="#0B1016"/>
+        </svg>
         <div>
-          <label>Callsign</label>
-          <input id="callsign" value="BASE-DESK" />
-        </div>
-        <div>
-          <label>Crew Passphrase</label>
-          <input id="passphrase" value="open-mesh" />
-        </div>
-        <div>
-          <label>Room</label>
-          <select id="room">
-            <option value="101">#MAIN (101)</option>
-            <option value="102">#SQUAD (102)</option>
-            <option value="103">#CAMP (103)</option>
-            <option value="104">#LONG-RANGE (104)</option>
-          </select>
+          <div class="brand-title">YODEL BASE</div>
+          <div class="brand-sub">VOICE MESH RADIO · LIBOPUS 8K · AES-256-GCM</div>
         </div>
       </div>
-      <div class="row">
-        <button id="connectBtn">APPLY & SYNC CREW</button>
-        <button id="beaconBtn">PING BEACON</button>
-        <span id="topicLabel" class="sub" style="margin-left:auto"></span>
+
+      <div class="top-controls">
+        <div id="statusPill" class="pill"><span class="dot"></span><span>CONNECTING…</span></div>
+        <div id="sttPill" class="pill stt">STT: LOADING…</div>
+        <button id="muteBtn" class="icon-btn" title="Mute incoming voice">🔊 SPEAKER ON</button>
+        <button id="cuesBtn" class="icon-btn ok" title="Toggle radio start/stop audio cues">🔔 CUES ON</button>
+        <button id="themeBtn" class="icon-btn" title="Toggle Dark / Daylight mode">☀ DAYLIGHT</button>
       </div>
-    </div>
+    </header>
 
-    <div class="card">
-      <button id="pttBtn" class="ptt">HOLD TO TALK (OR HOLD SPACEBAR)</button>
-      <div class="row">
-        <input id="textInput" placeholder="Send encrypted caption / message to room…" maxlength="160" />
-        <button id="sendTextBtn" style="border-color:var(--cyan);color:var(--cyan)">SEND</button>
+    <div class="workspace">
+      <!-- LEFT COLUMN: Radio Console -->
+      <div class="stack">
+        <section class="card">
+          <div class="sec-label">
+            <span>CREW ROOMS</span>
+            <span id="phoneCountLabel">PHONES: 0</span>
+          </div>
+          <div id="roomsGrid" class="rooms"></div>
+        </section>
+
+        <section class="card">
+          <div class="sec-label">
+            <span>VOICE TRANSCEIVER</span>
+            <span id="activeRoomTag" style="color:var(--beacon)">#MAIN · 101</span>
+          </div>
+          <div class="ptt-deck">
+            <div id="speakerBanner" class="speaker-banner">
+              <span>IDLE · STANDBY</span>
+              <span>8 KBPS OPUS</span>
+            </div>
+
+            <button id="pttBtn" class="ptt-btn">
+              <span class="ptt-main" id="pttMain">HOLD TO TALK</span>
+              <span class="ptt-hint" id="pttHint">OR HOLD SPACEBAR · AUTO-STT ON RELEASE</span>
+            </button>
+
+            <div class="vu-wrap"><div id="vuBar" class="vu-bar"></div></div>
+
+            <div class="quick-grid">
+              <button id="photoBtn" class="qbtn">📷 PHOTO</button>
+              <button id="pinBtn" class="qbtn">📍 DROP PIN</button>
+              <button id="beaconBtn" class="qbtn">📡 BEACON</button>
+            </div>
+            <input id="photoFile" type="file" accept="image/*" style="display:none" />
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="sec-label" style="cursor:pointer" id="settingsToggle">
+            <span>CREW KEY & IDENTITY</span>
+            <span id="topicShort" style="color:var(--cyan)">▾</span>
+          </div>
+          <div id="settingsBody" class="settings-grid">
+            <div>
+              <label>Callsign</label>
+              <input id="callsign" value="BASE-DESK" maxlength="16" />
+            </div>
+            <div>
+              <label>Crew Passphrase (E2E AES-256-GCM)</label>
+              <input id="passphrase" value="open-mesh" />
+            </div>
+            <button id="connectBtn" class="primary-btn">APPLY & SYNC CREW</button>
+          </div>
+        </section>
       </div>
-    </div>
 
-    <div class="card">
-      <div class="sub" style="margin-bottom:8px">ACTIVE CREW (LIVE BEACONS · UPDATED IN-PLACE)</div>
-      <div id="roster" class="roster"><span class="sub" style="color:var(--muted)">Waiting for crew beacons…</span></div>
-    </div>
+      <!-- RIGHT COLUMN: Roster + Feed / Map -->
+      <div class="stack">
+        <section class="card" style="padding:12px 15px">
+          <div class="sec-label" style="margin-bottom:8px">
+            <span>ACTIVE CREW ROSTER</span>
+            <span id="rosterCount">0 ONLINE</span>
+          </div>
+          <div id="roster" class="roster">
+            <span style="font-family:ui-monospace,monospace;font-size:11px;color:var(--muted)">Waiting for crew beacons…</span>
+          </div>
+        </section>
 
-    <div class="card">
-      <div class="sub" style="margin-bottom:10px">LIVE CREW FEED (VOICE · CAPTIONS · PHOTOS · PINS)</div>
-      <div id="feed" class="feed"></div>
+        <section class="card">
+          <div class="tab-bar">
+            <div class="tabs">
+              <button class="tab active" data-tab="feed">💬 LIVE FEED</button>
+              <button class="tab" data-tab="map">🗺 CREW MAP</button>
+            </div>
+            <label class="filter-toggle">
+              <input type="checkbox" id="allRoomsChk" checked />
+              <span>Show all rooms</span>
+            </label>
+          </div>
+
+          <div id="feedWrap">
+            <div id="feed" class="feed">
+              <div class="empty-feed" id="emptyFeed">
+                Hold <strong>Spacebar</strong> (or tap <strong>HOLD TO TALK</strong>) to transmit live 8 kbps Opus voice + auto-STT captions to your crew.
+              </div>
+            </div>
+            <div class="composer">
+              <input id="textInput" placeholder="Send encrypted message / caption to active room…" maxlength="160" />
+              <button id="sendTextBtn" class="send-btn">SEND</button>
+            </div>
+          </div>
+
+          <div id="mapWrap">
+            <div id="map"></div>
+            <div class="map-hint">
+              <span>Click anywhere on the map to drop an encrypted Rally Pin to your crew.</span>
+              <span id="mapCoords"></span>
+            </div>
+          </div>
+        </section>
+      </div>
     </div>
   </div>
 
+  <div id="lightbox" class="lightbox" onclick="this.classList.remove('open')">
+    <img id="lightboxImg" src="" alt="Crew photo" />
+  </div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 <script>
+const ROOMS = [
+  { id: 101, name: '#MAIN' },
+  { id: 102, name: '#SQUAD' },
+  { id: 103, name: '#CAMP' },
+  { id: 104, name: '#LONG-RANGE' },
+];
+const RIDER_COLORS = ['#2ceaa3', '#38bdf8', '#f59e0b', '#c084fc', '#fb7185', '#34d399', '#60a5fa'];
+const roomName = (id) => (ROOMS.find(r => r.id === id)?.name || `#${id}`);
+const riderColor = (sid) => RIDER_COLORS[Math.abs(sid || 0) % RIDER_COLORS.length];
+
+// Persistent prefs
+const savedCallsign = localStorage.getItem('yodel_callsign') || 'BASE-DESK';
+const savedPass = localStorage.getItem('yodel_passphrase') || 'open-mesh';
+const savedTheme = localStorage.getItem('yodel_theme') || 'dark';
+let activeRoomId = parseInt(localStorage.getItem('yodel_room') || '101', 10);
+if (!ROOMS.some(r => r.id === activeRoomId)) activeRoomId = 101;
+
+document.documentElement.dataset.theme = savedTheme;
+document.getElementById('callsign').value = savedCallsign;
+document.getElementById('passphrase').value = savedPass;
+
 const statusPill = document.getElementById('statusPill');
-const topicLabel = document.getElementById('topicLabel');
+const sttPill = document.getElementById('sttPill');
+const phoneCountLabel = document.getElementById('phoneCountLabel');
+const activeRoomTag = document.getElementById('activeRoomTag');
+const speakerBanner = document.getElementById('speakerBanner');
+const topicShort = document.getElementById('topicShort');
 const rosterEl = document.getElementById('roster');
+const rosterCount = document.getElementById('rosterCount');
 const feedEl = document.getElementById('feed');
+const emptyFeed = document.getElementById('emptyFeed');
 const pttBtn = document.getElementById('pttBtn');
+const pttMain = document.getElementById('pttMain');
+const pttHint = document.getElementById('pttHint');
+const vuBar = document.getElementById('vuBar');
+const allRoomsChk = document.getElementById('allRoomsChk');
 
 let ws = null;
+let mySenderId = 0;
 let audioCtx = null;
 let micStream = null;
 let micNode = null;
 let isTx = false;
+let isMuted = false;
+let cuesEnabled = true;
 let pcmAccum = new Int16Array(0);
 let nextPlayTime = 0;
+let rxIdleTimer = null;
+let myCoords = null;
 
+const unreadByRoom = new Map();
 const peers = new Map();
+const pins = [];
 const clipCards = new Map();
 const seenTranscripts = new Set();
-let activeRxChunks = [];
+const activeRxBySender = new Map();
+let lastRxSenderId = null;
 
-function renderRoster() {
-  if (peers.size === 0) {
-    rosterEl.innerHTML = '<span class="sub" style="color:var(--muted)">Waiting for crew beacons…</span>';
-    return;
+// --- Theme toggle ---
+const themeBtn = document.getElementById('themeBtn');
+function syncThemeBtn() {
+  const isLight = document.documentElement.dataset.theme === 'light';
+  themeBtn.textContent = isLight ? '🌙 DARK MODE' : '☀ DAYLIGHT';
+}
+syncThemeBtn();
+themeBtn.onclick = () => {
+  const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+  document.documentElement.dataset.theme = next;
+  localStorage.setItem('yodel_theme', next);
+  syncThemeBtn();
+};
+
+// --- Mute & Cues toggles ---
+const muteBtn = document.getElementById('muteBtn');
+muteBtn.onclick = () => {
+  isMuted = !isMuted;
+  muteBtn.textContent = isMuted ? '🔇 MUTED' : '🔊 SPEAKER ON';
+  muteBtn.classList.toggle('active', isMuted);
+};
+const cuesBtn = document.getElementById('cuesBtn');
+cuesBtn.onclick = () => {
+  cuesEnabled = !cuesEnabled;
+  cuesBtn.textContent = cuesEnabled ? '🔔 CUES ON' : '🔕 CUES OFF';
+  cuesBtn.classList.toggle('ok', cuesEnabled);
+};
+
+// --- Rooms UI ---
+const roomsGrid = document.getElementById('roomsGrid');
+function renderRooms() {
+  roomsGrid.innerHTML = '';
+  for (const r of ROOMS) {
+    const btn = document.createElement('button');
+    btn.className = 'room-btn' + (r.id === activeRoomId ? ' active' : '');
+    const unread = unreadByRoom.get(r.id) || 0;
+    btn.innerHTML = `<span>${r.name}</span><span class="room-id">${r.id}</span><span class="unread-badge ${unread ? 'show' : ''}">${unread}</span>`;
+    btn.onclick = () => {
+      activeRoomId = r.id;
+      unreadByRoom.set(r.id, 0);
+      localStorage.setItem('yodel_room', String(r.id));
+      activeRoomTag.textContent = `${r.name} · ${r.id}`;
+      playTone(580, 740, 0.07);
+      renderRooms();
+      applyRoomFilter();
+      applyConfig();
+    };
+    roomsGrid.appendChild(btn);
   }
-  const now = Date.now();
-  rosterEl.innerHTML = '';
-  for (const p of peers.values()) {
-    const ageSec = Math.max(0, Math.round((now - p.lastSeen) / 1000));
-    const el = document.createElement('div');
-    el.className = 'peer';
-    const gps = p.lat != null ? `${p.lat.toFixed(4)}, ${p.lon.toFixed(4)} (${p.altM}m)` : 'no GPS';
-    el.innerHTML = `<span class="peer-dot"></span><strong></strong><span class="peer-meta"></span>`;
-    el.querySelector('strong').textContent = p.callsign;
-    el.querySelector('.peer-meta').textContent = `${p.batteryPct}% · ${gps} · ${ageSec}s ago`;
-    rosterEl.appendChild(el);
+  activeRoomTag.textContent = `${roomName(activeRoomId)} · ${activeRoomId}`;
+}
+renderRooms();
+
+function applyRoomFilter() {
+  const showAll = allRoomsChk.checked;
+  for (const el of feedEl.querySelectorAll('.msg')) {
+    const rid = parseInt(el.dataset.roomId || '0', 10);
+    el.style.display = (showAll || !rid || rid === activeRoomId) ? '' : 'none';
   }
 }
-setInterval(() => { if (peers.size > 0) renderRoster(); }, 5000);
+allRoomsChk.onchange = applyRoomFilter;
+
+// --- Audio & Earcons ---
+function ensureAudio() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 48000 });
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+}
+
+function playTone(f1, f2, dur = 0.09, vol = 0.08) {
+  if (!cuesEnabled) return;
+  try {
+    ensureAudio();
+    const osc = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    osc.type = 'sine';
+    const now = audioCtx.currentTime;
+    osc.frequency.setValueAtTime(f1, now);
+    osc.frequency.exponentialRampToValueAtTime(f2, now + dur);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(vol, now + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    osc.connect(g);
+    g.connect(audioCtx.destination);
+    osc.start(now);
+    osc.stop(now + dur + 0.01);
+  } catch (_) {}
+}
+
+function setVu(rms) {
+  const pct = Math.min(100, Math.round(rms * 320));
+  vuBar.style.width = pct + '%';
+}
+
+function playPcm48k(int16Buf) {
+  if (isMuted) return;
+  ensureAudio();
+  const floats = new Float32Array(int16Buf.length);
+  let sumSq = 0;
+  for (let i = 0; i < int16Buf.length; i++) {
+    const v = int16Buf[i] / 32768.0;
+    floats[i] = v;
+    sumSq += v * v;
+  }
+  setVu(Math.sqrt(sumSq / floats.length));
+  const buf = audioCtx.createBuffer(1, floats.length, 48000);
+  buf.copyToChannel(floats, 0);
+  const src = audioCtx.createBufferSource();
+  src.buffer = buf;
+  src.connect(audioCtx.destination);
+  const now = audioCtx.currentTime;
+  if (nextPlayTime < now) nextPlayTime = now + 0.04;
+  src.start(nextPlayTime);
+  nextPlayTime += buf.duration;
+}
 
 function playClipChunks(chunks) {
   if (!chunks || !chunks.length) return;
@@ -152,49 +688,206 @@ function playClipChunks(chunks) {
   src.start();
 }
 
-function addFeedItem(title, body, out = false, imgUrl = null, replayChunks = null) {
+// --- Leaflet Crew Map ---
+let map = null;
+const peerMarkers = new Map();
+const pinMarkers = [];
+
+function initMap() {
+  if (map) {
+    setTimeout(() => map.invalidateSize(), 60);
+    return;
+  }
+  map = L.map('map', { zoomControl: true }).setView([39.56, -119.81], 13);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; OpenStreetMap',
+  }).addTo(map);
+  map.on('mousemove', (e) => {
+    document.getElementById('mapCoords').textContent = `${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)}`;
+  });
+  map.on('click', (e) => {
+    const label = prompt('Drop encrypted Rally Pin label:', 'Meet Point');
+    if (label && ws && ws.readyState === 1) {
+      ws.send(JSON.stringify({
+        action: 'pin',
+        lat: e.latlng.lat,
+        lon: e.latlng.lng,
+        altM: 0,
+        label: label.trim().slice(0, 48),
+      }));
+      addPinToMap(document.getElementById('callsign').value.trim(), label.trim(), e.latlng.lat, e.latlng.lng, true);
+    }
+  });
+  syncMapMarkers();
+}
+
+function syncMapMarkers() {
+  if (!map) return;
+  let bounds = [];
+  for (const [sid, p] of peers.entries()) {
+    if (p.lat == null || p.lon == null) continue;
+    bounds.push([p.lat, p.lon]);
+    const color = riderColor(sid);
+    const html = `<div style="background:${color};color:#07120e;font-weight:900;font-family:monospace;font-size:11px;padding:3px 7px;border-radius:999px;border:2px solid #0b1016;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,0.45)">${p.callsign}</div>`;
+    const icon = L.divIcon({ className: '', html, iconSize: [80, 24], iconAnchor: [40, 12] });
+    if (peerMarkers.has(sid)) {
+      peerMarkers.get(sid).setLatLng([p.lat, p.lon]).setIcon(icon);
+    } else {
+      const m = L.marker([p.lat, p.lon], { icon }).addTo(map).bindPopup(`<strong>${p.callsign}</strong><br>${p.lat.toFixed(5)}, ${p.lon.toFixed(5)} (${p.altM ?? 0}m) · ${p.batteryPct}%`);
+      peerMarkers.set(sid, m);
+    }
+  }
+  if (bounds.length && !map._yodelFitted) {
+    map._yodelFitted = true;
+    map.fitBounds(bounds, { maxZoom: 15, padding: [40, 40] });
+  }
+}
+
+function addPinToMap(callsign, label, lat, lon, isSelf = false) {
+  pins.push({ callsign, label, lat, lon });
+  if (map) {
+    const html = `<div style="background:#ff6a2b;color:#0b1016;font-weight:900;font-family:monospace;font-size:11px;padding:3px 8px;border-radius:8px;border:2px solid #fff;white-space:nowrap">📍 ${label}</div>`;
+    const icon = L.divIcon({ className: '', html, iconSize: [100, 24], iconAnchor: [50, 12] });
+    const m = L.marker([lat, lon], { icon }).addTo(map).bindPopup(`<strong>📍 ${label}</strong><br>by ${callsign}`);
+    pinMarkers.push(m);
+  }
+  if (isSelf) {
+    addFeedCard({
+      who: `YOU · PIN`,
+      badge: roomName(activeRoomId),
+      roomId: activeRoomId,
+      out: true,
+      quote: `📍 ${label}`,
+      sub: `${lat.toFixed(5)}, ${lon.toFixed(5)}`,
+    });
+  }
+}
+
+// --- Tabs ---
+document.querySelectorAll('.tab').forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    const isMap = btn.dataset.tab === 'map';
+    document.getElementById('feedWrap').style.display = isMap ? 'none' : 'block';
+    document.getElementById('mapWrap').classList.toggle('active', isMap);
+    if (isMap) initMap();
+  };
+});
+
+// --- Roster ---
+function renderRoster() {
+  rosterCount.textContent = `${peers.size} ONLINE`;
+  if (peers.size === 0) {
+    rosterEl.innerHTML = '<span style="font-family:ui-monospace,monospace;font-size:11px;color:var(--muted)">Waiting for crew beacons…</span>';
+    return;
+  }
+  const now = Date.now();
+  rosterEl.innerHTML = '';
+  for (const [sid, p] of peers.entries()) {
+    const age = Math.max(0, Math.round((now - p.lastSeen) / 1000));
+    const el = document.createElement('div');
+    el.className = 'peer';
+    const color = riderColor(sid);
+    const gps = p.lat != null ? `${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}` : 'no GPS';
+    el.innerHTML = `<span class="peer-dot" style="background:${color};box-shadow:0 0 8px ${color}"></span><strong></strong><span class="peer-meta"></span>`;
+    el.querySelector('strong').textContent = p.callsign;
+    el.querySelector('.peer-meta').textContent = `${p.batteryPct}% · ${gps} · ${age}s`;
+    el.onclick = () => {
+      if (p.lat != null) {
+        document.querySelector('.tab[data-tab="map"]').click();
+        setTimeout(() => map && map.setView([p.lat, p.lon], 16), 120);
+      }
+    };
+    rosterEl.appendChild(el);
+  }
+  syncMapMarkers();
+}
+setInterval(() => { if (peers.size > 0) renderRoster(); }, 5000);
+
+// --- Feed cards ---
+function addFeedCard({ who, badge, badgeClass = '', roomId = activeRoomId, out = false, accentColor = null, quote = null, sub = null, imgUrl = null, replayChunks = null, onClickLoc = null }) {
+  if (emptyFeed) emptyFeed.style.display = 'none';
   const div = document.createElement('div');
-  div.className = 'item' + (out ? ' out' : '');
+  div.className = 'msg' + (out ? ' out' : '');
+  div.dataset.roomId = String(roomId || 0);
+  if (accentColor && !out) div.style.borderLeftColor = accentColor;
   const ts = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-  div.innerHTML = `<div class="item-meta"><span></span><span>${ts}</span></div>` +
-    (body ? `<div class="item-body"></div>` : '');
-  div.querySelector('.item-meta span').textContent = title;
-  if (body) div.querySelector('.item-body').textContent = body;
+  div.innerHTML = `<div class="msg-hdr"><div class="msg-who"><span class="who-txt"></span>${badge ? `<span class="badge ${badgeClass}"></span>` : ''}</div><span class="msg-ts">${ts}</span></div>`;
+  div.querySelector('.who-txt').textContent = who;
+  if (badge) div.querySelector('.badge').textContent = badge;
+  if (quote) {
+    const q = document.createElement('div');
+    q.className = 'msg-quote';
+    q.textContent = quote;
+    div.appendChild(q);
+  }
   if (imgUrl) {
     const img = document.createElement('img');
     img.src = imgUrl;
+    img.onclick = () => {
+      document.getElementById('lightboxImg').src = imgUrl;
+      document.getElementById('lightbox').classList.add('open');
+    };
     div.appendChild(img);
+  }
+  const subRow = document.createElement('div');
+  subRow.className = 'msg-sub';
+  if (sub) {
+    const s = document.createElement('span');
+    s.textContent = sub;
+    subRow.appendChild(s);
   }
   if (replayChunks && replayChunks.length) {
     const btn = document.createElement('button');
     btn.className = 'replay-btn';
     btn.textContent = '▶ REPLAY';
     btn.onclick = () => playClipChunks(replayChunks);
-    div.appendChild(btn);
+    subRow.appendChild(btn);
   }
+  if (onClickLoc) {
+    const btn = document.createElement('button');
+    btn.className = 'replay-btn';
+    btn.textContent = '🗺 VIEW ON MAP';
+    btn.onclick = onClickLoc;
+    subRow.appendChild(btn);
+  }
+  if (subRow.children.length) div.appendChild(subRow);
   feedEl.prepend(div);
-  while (feedEl.children.length > 40) feedEl.lastChild.remove();
+  while (feedEl.querySelectorAll('.msg').length > 60) feedEl.lastElementChild.remove();
+  applyRoomFilter();
+  if (!out && roomId && roomId !== activeRoomId) {
+    unreadByRoom.set(roomId, (unreadByRoom.get(roomId) || 0) + 1);
+    renderRooms();
+  }
   return div;
 }
 
-function ensureAudio() {
-  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 48000 });
-  if (audioCtx.state === 'suspended') audioCtx.resume();
+function attachQuoteToCard(card, text, sourceTag = '') {
+  if (!card) return;
+  let q = card.querySelector('.msg-quote');
+  if (!q) {
+    q = document.createElement('div');
+    q.className = 'msg-quote';
+    card.insertBefore(q, card.querySelector('.msg-sub'));
+  }
+  q.textContent = `“${text}”` + (sourceTag ? `  · ${sourceTag}` : '');
 }
 
-function playPcm48k(int16Buf) {
-  ensureAudio();
-  const floats = new Float32Array(int16Buf.length);
-  for (let i = 0; i < int16Buf.length; i++) floats[i] = int16Buf[i] / 32768.0;
-  const buf = audioCtx.createBuffer(1, floats.length, 48000);
-  buf.copyToChannel(floats, 0);
-  const src = audioCtx.createBufferSource();
-  src.buffer = buf;
-  src.connect(audioCtx.destination);
-  const now = audioCtx.currentTime;
-  if (nextPlayTime < now) nextPlayTime = now + 0.04;
-  src.start(nextPlayTime);
-  nextPlayTime += buf.duration;
+// --- WebSocket ---
+function updateSttPill(status) {
+  if (!status) return;
+  if (status.startsWith('ready:')) {
+    sttPill.textContent = `STT: ${status.split(':')[1].toUpperCase()} READY`;
+    sttPill.className = 'pill ok';
+  } else if (status === 'loading') {
+    sttPill.textContent = 'STT: LOADING MODEL…';
+    sttPill.className = 'pill stt';
+  } else {
+    sttPill.textContent = `STT: ${status}`;
+    sttPill.className = 'pill';
+  }
 }
 
 function connectWs() {
@@ -202,12 +895,12 @@ function connectWs() {
   ws = new WebSocket(`${proto}//${location.host}/console-ws`);
   ws.binaryType = 'arraybuffer';
   ws.onopen = () => {
-    statusPill.textContent = 'CONNECTED · E2E';
+    statusPill.innerHTML = '<span class="dot"></span><span>CONNECTED · E2E</span>';
     statusPill.className = 'pill ok';
     applyConfig();
   };
   ws.onclose = () => {
-    statusPill.textContent = 'RECONNECTING…';
+    statusPill.innerHTML = '<span class="dot"></span><span>RECONNECTING…</span>';
     statusPill.className = 'pill';
     setTimeout(connectWs, 1500);
   };
@@ -216,72 +909,131 @@ function connectWs() {
       const u8 = new Uint8Array(ev.data);
       if (u8.length > 4 && u8[0] === 80 && u8[1] === 67 && u8[2] === 77 && u8[3] === 48) {
         const pcm = new Int16Array(ev.data.slice(4));
-        activeRxChunks.push(pcm);
-        if (activeRxChunks.length > 400) activeRxChunks.shift();
+        if (lastRxSenderId != null) {
+          const arr = activeRxBySender.get(lastRxSenderId) || [];
+          arr.push(pcm);
+          if (arr.length > 500) arr.shift();
+          activeRxBySender.set(lastRxSenderId, arr);
+        }
         playPcm48k(pcm);
       }
       return;
     }
     const msg = JSON.parse(ev.data);
     if (msg.kind === 'ready' || msg.kind === 'configured') {
-      topicLabel.textContent = `topic:${(msg.topic || '').slice(0, 10)}… · phones:${msg.rawClients ?? 0}`;
+      if (msg.senderId) mySenderId = msg.senderId;
+      topicShort.textContent = `topic:${(msg.topic || '').slice(0, 8)}…`;
+      phoneCountLabel.textContent = `PHONES: ${msg.rawClients ?? 0}`;
+      updateSttPill(msg.sttStatus);
     } else if (msg.kind === 'beacon') {
-      const key = msg.senderId ?? msg.callsign;
-      peers.set(key, {
+      peers.set(msg.senderId ?? msg.callsign, {
         callsign: msg.callsign,
-        lat: msg.lat,
-        lon: msg.lon,
-        altM: msg.altM,
+        lat: msg.lat, lon: msg.lon, altM: msg.altM,
         batteryPct: msg.batteryPct,
         lastSeen: Date.now(),
       });
       renderRoster();
+    } else if (msg.kind === 'clip_frame') {
+      lastRxSenderId = msg.senderId;
+      speakerBanner.className = 'speaker-banner rx';
+      speakerBanner.innerHTML = `<span>RX LIVE · ${msg.callsign} (${roomName(msg.roomId)})</span><span>${msg.bytes} B/fr</span>`;
+      clearTimeout(rxIdleTimer);
+      rxIdleTimer = setTimeout(() => {
+        if (!isTx) {
+          speakerBanner.className = 'speaker-banner';
+          speakerBanner.innerHTML = '<span>IDLE · STANDBY</span><span>8 KBPS OPUS</span>';
+          setVu(0);
+        }
+      }, 450);
     } else if (msg.kind === 'clip_end') {
-      const key = `${msg.senderId ?? msg.callsign}:${msg.clipId}`;
+      const key = `${msg.senderId}:${msg.clipId}`;
       if (clipCards.has(key)) return;
-      const chunks = activeRxChunks.splice(0);
-      const card = addFeedItem(
-        `VOICE · ${msg.callsign} (#${msg.clipId})`,
-        `${msg.totalFrames} Opus frames · ${(msg.durationMs / 1000).toFixed(1)}s`,
-        false,
-        null,
-        chunks
-      );
+      const chunks = (activeRxBySender.get(msg.senderId) || []).splice(0);
+      const card = addFeedCard({
+        who: msg.callsign,
+        badge: `${roomName(msg.roomId)} · VOICE`,
+        badgeClass: 'ok',
+        roomId: msg.roomId,
+        accentColor: riderColor(msg.senderId),
+        sub: `${msg.totalFrames} Opus fr · ${(msg.durationMs / 1000).toFixed(1)}s`,
+        replayChunks: chunks,
+      });
       clipCards.set(key, card);
     } else if (msg.kind === 'transcript') {
-      const tKey = `${msg.senderId ?? msg.callsign}:${msg.clipId}:${msg.text}`;
+      const tKey = `${msg.senderId}:${msg.clipId}:${msg.text}`;
       if (seenTranscripts.has(tKey)) return;
       seenTranscripts.add(tKey);
-      const cKey = `${msg.senderId ?? msg.callsign}:${msg.clipId}`;
-      const existingCard = clipCards.get(cKey);
-      if (existingCard && !existingCard.querySelector('.item-quote')) {
-        const q = document.createElement('div');
-        q.className = 'item-quote';
-        q.textContent = `“${msg.text}”`;
-        existingCard.appendChild(q);
-      } else if (!existingCard) {
-        addFeedItem(`CAPTION · ${msg.callsign} (#${msg.clipId})`, `“${msg.text}”`);
+      const cKey = `${msg.senderId}:${msg.clipId}`;
+      const existing = clipCards.get(cKey);
+      const srcTag = msg.source === 'base-stt' ? 'STT' : '';
+      if (existing) {
+        attachQuoteToCard(existing, msg.text, srcTag);
+      } else {
+        addFeedCard({
+          who: msg.isSelf ? 'YOU' : msg.callsign,
+          badge: `${roomName(msg.roomId)} · TEXT`,
+          roomId: msg.roomId,
+          out: Boolean(msg.isSelf),
+          accentColor: riderColor(msg.senderId),
+          quote: `“${msg.text}”`,
+        });
       }
     } else if (msg.kind === 'pin') {
-      addFeedItem(`RALLY PIN · ${msg.callsign}`, `${msg.label} (${msg.lat.toFixed(5)}, ${msg.lon.toFixed(5)})`);
+      addPinToMap(msg.callsign, msg.label, msg.lat, msg.lon, false);
+      addFeedCard({
+        who: msg.callsign,
+        badge: `${roomName(msg.roomId)} · RALLY PIN`,
+        badgeClass: 'beacon',
+        roomId: msg.roomId,
+        accentColor: '#ff6a2b',
+        quote: `📍 ${msg.label}`,
+        sub: `${msg.lat.toFixed(5)}, ${msg.lon.toFixed(5)} (${msg.altM}m)`,
+        onClickLoc: () => {
+          document.querySelector('.tab[data-tab="map"]').click();
+          setTimeout(() => map && map.setView([msg.lat, msg.lon], 16), 120);
+        },
+      });
     } else if (msg.kind === 'photo') {
-      addFeedItem(`PHOTO · ${msg.callsign} (${(msg.bytes / 1024).toFixed(1)} KB ${msg.tier})`, msg.caption || `${msg.width}×${msg.height}`, false, msg.dataUrl);
+      addFeedCard({
+        who: msg.callsign,
+        badge: `${roomName(msg.roomId)} · ${msg.tier} PHOTO`,
+        roomId: msg.roomId,
+        accentColor: riderColor(msg.senderId),
+        quote: msg.caption || null,
+        imgUrl: msg.dataUrl,
+        sub: `${msg.width}×${msg.height} · ${(msg.bytes / 1024).toFixed(1)} KB`,
+      });
     } else if (msg.kind === 'tx_done') {
-      addFeedItem(`YOU · #${msg.clipId}`, `Transmitted ${msg.frames} live Opus 8k frames`, true);
+      const key = `${mySenderId}:${msg.clipId}`;
+      const card = addFeedCard({
+        who: document.getElementById('callsign').value.trim() || 'YOU',
+        badge: `${roomName(msg.roomId || activeRoomId)} · SENT`,
+        badgeClass: 'beacon',
+        roomId: msg.roomId || activeRoomId,
+        out: true,
+        sub: `${msg.frames} live Opus 8k fr · ${((msg.durationMs || 0) / 1000).toFixed(1)}s · transcribing…`,
+      });
+      clipCards.set(key, card);
     }
   };
 }
 
 function applyConfig() {
+  const cs = document.getElementById('callsign').value.trim() || 'BASE-DESK';
+  const pw = document.getElementById('passphrase').value || 'open-mesh';
+  localStorage.setItem('yodel_callsign', cs);
+  localStorage.setItem('yodel_passphrase', pw);
   if (!ws || ws.readyState !== 1) return;
   ws.send(JSON.stringify({
     action: 'configure',
-    callsign: document.getElementById('callsign').value.trim(),
-    passphrase: document.getElementById('passphrase').value,
-    roomId: parseInt(document.getElementById('room').value, 10),
+    callsign: cs,
+    passphrase: pw,
+    roomId: activeRoomId,
+    ...(myCoords || {}),
   }));
 }
 
+// --- PTT ---
 async function startPtt() {
   if (isTx || !ws || ws.readyState !== 1) return;
   ensureAudio();
@@ -290,13 +1042,17 @@ async function startPtt() {
       micStream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, sampleRate: 48000, echoCancellation: true, noiseSuppression: true } });
     }
   } catch (e) {
-    addFeedItem('MIC ERROR', String(e), true);
+    addFeedCard({ who: 'MIC ERROR', badge: 'PERMISSION', out: true, quote: String(e) });
     return;
   }
   isTx = true;
   pcmAccum = new Int16Array(0);
+  playTone(520, 780, 0.08);
   pttBtn.classList.add('active');
-  pttBtn.textContent = 'LIVE TX · STREAMING 8K OPUS…';
+  pttMain.textContent = 'LIVE TX · STREAMING…';
+  pttHint.textContent = `BROADCASTING TO ${roomName(activeRoomId)} · RELEASE TO SEND + TRANSCRIBE`;
+  speakerBanner.className = 'speaker-banner tx';
+  speakerBanner.innerHTML = `<span>TX LIVE · ${roomName(activeRoomId)}</span><span>8 KBPS OPUS + STT</span>`;
   ws.send(JSON.stringify({ action: 'ptt_start' }));
 
   const src = audioCtx.createMediaStreamSource(micStream);
@@ -305,6 +1061,9 @@ async function startPtt() {
   proc.onaudioprocess = (ev) => {
     if (!isTx) return;
     const inp = ev.inputBuffer.getChannelData(0);
+    let sumSq = 0;
+    for (let i = 0; i < inp.length; i++) sumSq += inp[i] * inp[i];
+    setVu(Math.sqrt(sumSq / inp.length));
     const outLen = Math.floor(inp.length / ratio);
     const chunk = new Int16Array(outLen);
     for (let i = 0; i < outLen; i++) {
@@ -333,8 +1092,13 @@ async function startPtt() {
 function stopPtt() {
   if (!isTx) return;
   isTx = false;
+  setVu(0);
+  playTone(680, 440, 0.08);
   pttBtn.classList.remove('active');
-  pttBtn.textContent = 'HOLD TO TALK (OR HOLD SPACEBAR)';
+  pttMain.textContent = 'HOLD TO TALK';
+  pttHint.textContent = 'OR HOLD SPACEBAR · AUTO-STT ON RELEASE';
+  speakerBanner.className = 'speaker-banner';
+  speakerBanner.innerHTML = '<span>IDLE · STANDBY</span><span>8 KBPS OPUS</span>';
   if (micNode) {
     micNode.proc.disconnect();
     micNode.src.disconnect();
@@ -343,22 +1107,107 @@ function stopPtt() {
   if (ws && ws.readyState === 1) ws.send(JSON.stringify({ action: 'ptt_stop' }));
 }
 
-document.getElementById('connectBtn').onclick = () => { ensureAudio(); applyConfig(); };
-document.getElementById('beaconBtn').onclick = () => { ensureAudio(); ws && ws.readyState === 1 && ws.send(JSON.stringify({ action: 'beacon' })); };
+// --- Photo upload (WebP client-side resize -> Yodel MEDIA_CHUNK + MEDIA_END) ---
+document.getElementById('photoBtn').onclick = () => document.getElementById('photoFile').click();
+document.getElementById('photoFile').onchange = async (ev) => {
+  const file = ev.target.files?.[0];
+  ev.target.value = '';
+  if (!file || !ws || ws.readyState !== 1) return;
+  const caption = prompt('Photo caption (optional):', '') || '';
+  const img = new Image();
+  img.src = URL.createObjectURL(file);
+  await new Promise((res, rej) => { img.onload = res; img.onerror = rej; });
+  const maxDim = 720;
+  const sc = Math.min(1, maxDim / Math.max(img.width, img.height));
+  const w = Math.max(64, Math.round(img.width * sc));
+  const h = Math.max(64, Math.round(img.height * sc));
+  const canvas = document.createElement('canvas');
+  canvas.width = w; canvas.height = h;
+  canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+  const dataUrl = canvas.toDataURL('image/webp', 0.72);
+  const b64 = dataUrl.split(',')[1];
+  ws.send(JSON.stringify({ action: 'photo', base64: b64, formatId: 1, width: w, height: h, caption }));
+  addFeedCard({
+    who: document.getElementById('callsign').value.trim() || 'YOU',
+    badge: `${roomName(activeRoomId)} · HD PHOTO`,
+    badgeClass: 'beacon',
+    roomId: activeRoomId,
+    out: true,
+    quote: caption || null,
+    imgUrl: dataUrl,
+    sub: `${w}×${h} · ${(atob(b64).length / 1024).toFixed(1)} KB WebP`,
+  });
+};
+
+// --- Drop Rally Pin ---
+document.getElementById('pinBtn').onclick = () => {
+  if (!ws || ws.readyState !== 1) return;
+  const sendPin = (lat, lon, altM = 0) => {
+    const label = prompt('Rally Pin label:', 'Base Rally Point');
+    if (!label) return;
+    ws.send(JSON.stringify({ action: 'pin', lat, lon, altM, label: label.trim().slice(0, 48) }));
+    addPinToMap(document.getElementById('callsign').value.trim(), label.trim(), lat, lon, true);
+  };
+  if (navigator.geolocation) {
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        myCoords = { lat: pos.coords.latitude, lon: pos.coords.longitude, altM: Math.round(pos.coords.altitude || 0) };
+        sendPin(myCoords.lat, myCoords.lon, myCoords.altM);
+      },
+      () => {
+        document.querySelector('.tab[data-tab="map"]').click();
+        alert('Click anywhere on the Crew Map to drop your Rally Pin!');
+      },
+      { timeout: 4000 }
+    );
+  } else {
+    document.querySelector('.tab[data-tab="map"]').click();
+  }
+};
+
+// --- Buttons & keyboard ---
+document.getElementById('connectBtn').onclick = () => { ensureAudio(); applyConfig(); playTone(600, 900, 0.08); };
+document.getElementById('beaconBtn').onclick = () => {
+  ensureAudio();
+  playTone(720, 960, 0.07);
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ action: 'beacon', ...(myCoords || {}) }));
+};
 document.getElementById('sendTextBtn').onclick = () => {
   const inp = document.getElementById('textInput');
   const t = inp.value.trim();
   if (!t || !ws || ws.readyState !== 1) return;
   ws.send(JSON.stringify({ action: 'text', text: t }));
-  addFeedItem('YOU · TEXT', `“${t}”`, true);
+  addFeedCard({
+    who: document.getElementById('callsign').value.trim() || 'YOU',
+    badge: `${roomName(activeRoomId)} · TEXT`,
+    badgeClass: 'beacon',
+    roomId: activeRoomId,
+    out: true,
+    quote: `“${t}”`,
+  });
   inp.value = '';
 };
 document.getElementById('textInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') document.getElementById('sendTextBtn').click(); });
 
 pttBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); startPtt(); });
 window.addEventListener('pointerup', () => stopPtt());
-window.addEventListener('keydown', (e) => { if (e.code === 'Space' && document.activeElement.tagName !== 'INPUT') { e.preventDefault(); startPtt(); } });
+window.addEventListener('keydown', (e) => { if (e.code === 'Space' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) { e.preventDefault(); startPtt(); } });
 window.addEventListener('keyup', (e) => { if (e.code === 'Space') stopPtt(); });
+
+// Collapsible settings
+document.getElementById('settingsToggle').onclick = () => {
+  const body = document.getElementById('settingsBody');
+  body.style.display = body.style.display === 'none' ? 'flex' : 'none';
+};
+
+// Refresh STT status periodically while model loads
+setInterval(async () => {
+  try {
+    const r = await fetch('/healthz').then(x => x.json());
+    updateSttPill(r.stt);
+    phoneCountLabel.textContent = `PHONES: ${r.rawClients ?? 0}`;
+  } catch (_) {}
+}, 6000);
 
 connectWs();
 </script>

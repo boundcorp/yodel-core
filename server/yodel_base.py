@@ -24,13 +24,15 @@ import json
 import os
 import secrets
 import struct
+import threading
 import time
 import zlib
 from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, Optional, Set
+from typing import Dict, List, Optional, Set, Tuple
 
+import numpy as np
 from aiohttp import WSMsgType, web
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
@@ -149,6 +151,76 @@ class NativeLibOpus:
 OPUS = NativeLibOpus()
 
 
+class LocalSttEngine:
+    """Offline CPU speech-to-text (faster-whisper int8) for Yodel Base transcripts."""
+
+    def __init__(self) -> None:
+        self.model_name = os.environ.get("YODEL_STT_MODEL", "tiny.en")
+        self.cache_dir = os.environ.get("YODEL_STT_CACHE", "/data/stt-models")
+        self._model = None
+        self._lock = threading.Lock()
+        self.status = "loading"
+
+    def preload(self) -> None:
+        threading.Thread(target=self._ensure_loaded, daemon=True).start()
+
+    def _ensure_loaded(self):
+        if self._model is not None:
+            return self._model
+        with self._lock:
+            if self._model is not None:
+                return self._model
+            try:
+                from faster_whisper import WhisperModel
+                os.makedirs(self.cache_dir, exist_ok=True)
+                self._model = WhisperModel(
+                    self.model_name,
+                    device="cpu",
+                    compute_type="int8",
+                    download_root=self.cache_dir,
+                )
+                self.status = f"ready:{self.model_name}"
+            except Exception as e:
+                self.status = f"unavailable:{type(e).__name__}"
+                print(f"[yodel-base] STT load failed: {e}", flush=True)
+            return self._model
+
+    def transcribe_pcm48k(self, pcm_bytes: bytes) -> str:
+        if len(pcm_bytes) < 2880 * 2 * 3:
+            return ""
+        model = self._ensure_loaded()
+        if model is None:
+            return ""
+        try:
+            samples = np.frombuffer(pcm_bytes, dtype=np.int16)
+            trim = (len(samples) // 3) * 3
+            if trim < 4800:
+                return ""
+            audio_16k = samples[:trim].reshape(-1, 3).mean(axis=1).astype(np.float32) / 32768.0
+            peak = float(np.max(np.abs(audio_16k)))
+            if peak < 0.012:
+                return ""
+            with self._lock:
+                segments, _ = model.transcribe(
+                    audio_16k,
+                    language="en",
+                    beam_size=1,
+                    vad_filter=True,
+                    without_timestamps=True,
+                )
+                text = " ".join(seg.text.strip() for seg in segments if seg.text.strip()).strip()
+            low = text.lower().strip(".!?, ")
+            if low in ("", "thank you", "thanks for watching", "you", "bye", "mbc", "uh", "um"):
+                return ""
+            return text[:160]
+        except Exception as e:
+            print(f"[yodel-base] STT transcribe error: {e}", flush=True)
+            return ""
+
+
+STT = LocalSttEngine()
+
+
 def compute_crew_topic_hex(passphrase: str) -> str:
     root = hashlib.sha256(f"yodel-crew-root:{passphrase}".encode("utf-8")).digest()
     return hmac.new(root, b"yodel-uplink-v1", hashlib.sha256).digest()[:16].hex()
@@ -221,9 +293,13 @@ class ConsoleSession:
     decoder: object = None
     active_clip_id: Optional[int] = None
     active_frame_idx: int = 0
+    active_tx_pcm: List[bytes] = field(default_factory=list)
     tx_started_ms: float = 0.0
     peers: Dict[int, str] = field(default_factory=dict)
     media_chunks: Dict[tuple, Dict[int, bytes]] = field(default_factory=dict)
+    rx_clip_pcm: Dict[Tuple[int, int, int], List[bytes]] = field(default_factory=dict)
+    transcribed_clips: Set[Tuple[int, int, int]] = field(default_factory=set)
+    stt_scheduled: Set[Tuple[int, int, int]] = field(default_factory=set)
 
 
 class CrewBroker:
@@ -328,6 +404,10 @@ async def deliver_wire_to_console(sess: ConsoleSession, wire: bytes) -> None:
         if not is_repair and codec_id in (CODEC_OPUS_8K, 5) and sess.decoder:
             pcm = OPUS.decode_60ms(sess.decoder, frame_data)
             if pcm:
+                ckey = (hdr["room_id"], sid, hdr["clip_id"])
+                buf = sess.rx_clip_pcm.setdefault(ckey, [])
+                if len(buf) < 500:
+                    buf.append(pcm)
                 await sess.ws.send_bytes(b"PCM0" + pcm)
         await sess.ws.send_json({
             "kind": "clip_frame",
@@ -341,6 +421,7 @@ async def deliver_wire_to_console(sess: ConsoleSession, wire: bytes) -> None:
         })
     elif ptype == TYPE_CLIP_END and len(pt) >= 5:
         _, total_frames, duration_ms = struct.unpack(">BHH", pt[:5])
+        ckey = (hdr["room_id"], sid, hdr["clip_id"])
         await sess.ws.send_json({
             "kind": "clip_end",
             "senderId": sid,
@@ -350,9 +431,15 @@ async def deliver_wire_to_console(sess: ConsoleSession, wire: bytes) -> None:
             "totalFrames": total_frames,
             "durationMs": duration_ms,
         })
+        if ckey not in sess.stt_scheduled and ckey not in sess.transcribed_clips and sess.rx_clip_pcm.get(ckey):
+            sess.stt_scheduled.add(ckey)
+            asyncio.create_task(maybe_fallback_stt_for_rx_clip(sess, ckey, callsign))
     elif ptype == TYPE_CLIP_TRANSCRIPT and len(pt) >= 1:
         tlen = min(pt[0], len(pt) - 1)
         text = pt[1 : 1 + tlen].decode("utf-8", errors="replace")
+        ckey = (hdr["room_id"], sid, hdr["clip_id"])
+        sess.transcribed_clips.add(ckey)
+        sess.rx_clip_pcm.pop(ckey, None)
         await sess.ws.send_json({
             "kind": "transcript",
             "senderId": sid,
@@ -403,11 +490,76 @@ async def deliver_wire_to_console(sess: ConsoleSession, wire: bytes) -> None:
                 sess.media_chunks.pop(mkey, None)
 
 
+async def maybe_fallback_stt_for_rx_clip(sess: ConsoleSession, ckey: Tuple[int, int, int], callsign: str) -> None:
+    """Wait 2.0s for a phone's own on-device transcript; if missing, run local Yodel Base STT."""
+    try:
+        await asyncio.sleep(2.0)
+        if ckey in sess.transcribed_clips:
+            sess.rx_clip_pcm.pop(ckey, None)
+            return
+        chunks = sess.rx_clip_pcm.pop(ckey, None)
+        if not chunks:
+            return
+        pcm_all = b"".join(chunks)
+        text = await asyncio.to_thread(STT.transcribe_pcm48k, pcm_all)
+        if not text or ckey in sess.transcribed_clips:
+            return
+        sess.transcribed_clips.add(ckey)
+        room_id, orig_sender_id, clip_id = ckey
+        raw_t = text.encode("utf-8")[:160]
+        pl = struct.pack(">B", len(raw_t)) + raw_t
+        for _ in range(2):
+            sess.nonce_counter += 1
+            wire = seal_packet(sess.passphrase, TYPE_CLIP_TRANSCRIPT, room_id, orig_sender_id, clip_id, pl, sess.nonce_counter)
+            await BROKER.broadcast_wire(sess.topic, wire, exclude_console=sess)
+        if not sess.ws.closed:
+            await sess.ws.send_json({
+                "kind": "transcript",
+                "senderId": orig_sender_id,
+                "callsign": callsign,
+                "roomId": room_id,
+                "clipId": clip_id,
+                "text": text,
+                "source": "base-stt",
+            })
+    except Exception as e:
+        print(f"[yodel-base] rx STT fallback err: {e}", flush=True)
+
+
+async def transcribe_and_broadcast_tx(sess: ConsoleSession, room_id: int, clip_id: int, pcm_chunks: List[bytes]) -> None:
+    """Run offline Yodel Base STT on a browser console TX clip and broadcast CLIP_TRANSCRIPT."""
+    try:
+        pcm_all = b"".join(pcm_chunks)
+        text = await asyncio.to_thread(STT.transcribe_pcm48k, pcm_all)
+        if not text:
+            return
+        raw_t = text.encode("utf-8")[:160]
+        pl = struct.pack(">B", len(raw_t)) + raw_t
+        for _ in range(2):
+            sess.nonce_counter += 1
+            wire = seal_packet(sess.passphrase, TYPE_CLIP_TRANSCRIPT, room_id, sess.sender_id, clip_id, pl, sess.nonce_counter)
+            await BROKER.broadcast_wire(sess.topic, wire, exclude_console=sess)
+        if not sess.ws.closed:
+            await sess.ws.send_json({
+                "kind": "transcript",
+                "senderId": sess.sender_id,
+                "callsign": sess.callsign,
+                "roomId": room_id,
+                "clipId": clip_id,
+                "text": text,
+                "isSelf": True,
+                "source": "base-stt",
+            })
+    except Exception as e:
+        print(f"[yodel-base] tx STT err: {e}", flush=True)
+
+
 async def handle_healthz(_request: web.Request) -> web.Response:
     return web.json_response({
         "ok": True,
         "service": "yodel-base",
         "opus": OPUS.available,
+        "stt": STT.status,
         "topics": len(set(BROKER.raw_clients.keys()) | set(BROKER.console_clients.keys())),
         "rawClients": sum(len(v) for v in BROKER.raw_clients.values()),
         "consoleClients": sum(len(v) for v in BROKER.console_clients.values()),
@@ -448,6 +600,7 @@ async def handle_console_ws(request: web.Request) -> web.WebSocketResponse:
     await ws.send_json({
         "kind": "ready",
         "opusAvailable": OPUS.available,
+        "sttStatus": STT.status,
         "senderId": sess.sender_id,
         "topic": sess.topic,
         "rawClients": len(BROKER.raw_clients.get(sess.topic, ())),
@@ -465,28 +618,42 @@ async def handle_console_ws(request: web.Request) -> web.WebSocketResponse:
                     sess.room_id = int(data.get("roomId", 101))
                     sess.topic = compute_crew_topic_hex(sess.passphrase)
                     BROKER.add_console(sess.topic, sess)
-                    await send_console_beacon(sess)
+                    await send_console_beacon(sess, data.get("lat"), data.get("lon"), data.get("altM"))
                     await ws.send_json({
                         "kind": "configured",
                         "topic": sess.topic,
                         "callsign": sess.callsign,
                         "roomId": sess.room_id,
+                        "sttStatus": STT.status,
                         "rawClients": len(BROKER.raw_clients.get(sess.topic, ())),
                     })
                 elif act == "ptt_start":
                     sess.clip_counter = (sess.clip_counter + 1) & 0x7FFF or 1
                     sess.active_clip_id = sess.clip_counter
                     sess.active_frame_idx = 0
+                    sess.active_tx_pcm = []
                     sess.tx_started_ms = time.time() * 1000.0
                 elif act == "ptt_stop":
                     if sess.active_clip_id is not None and sess.active_frame_idx > 0:
+                        clip_id = sess.active_clip_id
+                        room_id = sess.room_id
                         dur_ms = max(60, int(time.time() * 1000.0 - sess.tx_started_ms))
                         end_pl = struct.pack(">BHH", CODEC_OPUS_8K, sess.active_frame_idx, min(dur_ms, 65000))
-                        sess.nonce_counter += 1
-                        wire = seal_packet(sess.passphrase, TYPE_CLIP_END, sess.room_id, sess.sender_id, sess.active_clip_id, end_pl, sess.nonce_counter)
-                        await BROKER.broadcast_wire(sess.topic, wire, exclude_console=sess)
-                        await ws.send_json({"kind": "tx_done", "clipId": sess.active_clip_id, "frames": sess.active_frame_idx})
+                        for _ in range(2):
+                            sess.nonce_counter += 1
+                            wire = seal_packet(sess.passphrase, TYPE_CLIP_END, room_id, sess.sender_id, clip_id, end_pl, sess.nonce_counter)
+                            await BROKER.broadcast_wire(sess.topic, wire, exclude_console=sess)
+                        await ws.send_json({
+                            "kind": "tx_done",
+                            "clipId": clip_id,
+                            "roomId": room_id,
+                            "frames": sess.active_frame_idx,
+                            "durationMs": dur_ms,
+                        })
+                        if sess.active_tx_pcm:
+                            asyncio.create_task(transcribe_and_broadcast_tx(sess, room_id, clip_id, list(sess.active_tx_pcm)))
                     sess.active_clip_id = None
+                    sess.active_tx_pcm = []
                 elif act == "text":
                     txt = str(data.get("text", "")).strip()[:160]
                     if txt:
@@ -496,12 +663,50 @@ async def handle_console_ws(request: web.Request) -> web.WebSocketResponse:
                         sess.nonce_counter += 1
                         wire = seal_packet(sess.passphrase, TYPE_CLIP_TRANSCRIPT, sess.room_id, sess.sender_id, sess.clip_counter, pl, sess.nonce_counter)
                         await BROKER.broadcast_wire(sess.topic, wire, exclude_console=sess)
+                elif act == "pin":
+                    lat = float(data.get("lat", 0.0))
+                    lon = float(data.get("lon", 0.0))
+                    alt_m = int(data.get("altM", 0))
+                    label = str(data.get("label", "Rally Point")).strip()[:48] or "Rally Point"
+                    raw_l = label.encode("utf-8")[:48]
+                    pl = struct.pack(">iihB", int(round(lat * 1e7)), int(round(lon * 1e7)), max(-32000, min(32000, alt_m)), len(raw_l)) + raw_l
+                    sess.nonce_counter += 1
+                    wire = seal_packet(sess.passphrase, TYPE_LOCATION_PIN, sess.room_id, sess.sender_id, 0, pl, sess.nonce_counter)
+                    await BROKER.broadcast_wire(sess.topic, wire, exclude_console=sess)
+                elif act == "photo":
+                    b64 = str(data.get("base64", ""))
+                    raw = base64.b64decode(b64) if b64 else b""
+                    if 0 < len(raw) <= 512 * 1024:
+                        fmt_id = int(data.get("formatId", 1))
+                        width = int(data.get("width", 640))
+                        height = int(data.get("height", 480))
+                        caption = str(data.get("caption", "")).strip()[:80]
+                        sess.clip_counter = (sess.clip_counter + 1) & 0x7FFF or 1
+                        clip_id = sess.clip_counter
+                        chunk_sz = 180
+                        chunks = [raw[i : i + chunk_sz] for i in range(0, len(raw), chunk_sz)]
+                        is_hd = len(raw) > 5120
+                        flags = 0x02 if is_hd else 0x00
+                        for idx, ch in enumerate(chunks):
+                            pl = struct.pack(">BHB", fmt_id, idx, flags) + ch
+                            sess.nonce_counter += 1
+                            wire = seal_packet(sess.passphrase, TYPE_MEDIA_CHUNK, sess.room_id, sess.sender_id, clip_id, pl, sess.nonce_counter)
+                            await BROKER.broadcast_wire(sess.topic, wire, exclude_console=sess)
+                        crc_val = zlib.crc32(raw) & 0xFFFFFFFF
+                        raw_c = caption.encode("utf-8")[:80]
+                        end_pl = struct.pack(">BBHIHHIB", fmt_id, flags, len(chunks), len(raw), width, height, crc_val, len(raw_c)) + raw_c
+                        for _ in range(2):
+                            sess.nonce_counter += 1
+                            wire = seal_packet(sess.passphrase, TYPE_MEDIA_END, sess.room_id, sess.sender_id, clip_id, end_pl, sess.nonce_counter)
+                            await BROKER.broadcast_wire(sess.topic, wire, exclude_console=sess)
                 elif act == "beacon":
-                    await send_console_beacon(sess)
+                    await send_console_beacon(sess, data.get("lat"), data.get("lon"), data.get("altM"))
             elif msg.type == WSMsgType.BINARY and msg.data.startswith(b"PCM0"):
                 if sess.active_clip_id is None or not sess.encoder:
                     continue
                 pcm = msg.data[4:]
+                if len(sess.active_tx_pcm) < 500:
+                    sess.active_tx_pcm.append(pcm)
                 opus_frame = OPUS.encode_60ms(sess.encoder, pcm)
                 if opus_frame:
                     pl = struct.pack(">BHB", CODEC_OPUS_8K, sess.active_frame_idx, 0) + opus_frame
@@ -516,15 +721,18 @@ async def handle_console_ws(request: web.Request) -> web.WebSocketResponse:
     return ws
 
 
-async def send_console_beacon(sess: ConsoleSession) -> None:
+async def send_console_beacon(sess: ConsoleSession, lat=None, lon=None, alt_m=None) -> None:
     raw_name = sess.callsign.encode("utf-8")[:16]
     pl = struct.pack(">BB", 100, len(raw_name)) + raw_name
+    if lat is not None and lon is not None:
+        pl += struct.pack(">Biih", 0x01, int(round(float(lat) * 1e7)), int(round(float(lon) * 1e7)), int(alt_m or 0))
     sess.nonce_counter += 1
     wire = seal_packet(sess.passphrase, TYPE_BEACON, sess.room_id, sess.sender_id, 0, pl, sess.nonce_counter)
     await BROKER.broadcast_wire(sess.topic, wire, exclude_console=sess)
 
 
 def create_app() -> web.Application:
+    STT.preload()
     app = web.Application()
     app.router.add_get("/", handle_index)
     app.router.add_get("/healthz", handle_healthz)

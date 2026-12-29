@@ -3,11 +3,15 @@ services:
     build: .
     container_name: yodel-base
     restart: unless-stopped
-    ports:
-      - "127.0.0.1:${YODEL_PORT:-8787}:8787"
     environment:
-      YODEL_HOST: "0.0.0.0"
-      YODEL_PORT: "8787"
+      - YODEL_HOST=0.0.0.0
+      - YODEL_PORT=8787
+      - YODEL_STT_MODEL=${YODEL_STT_MODEL:-tiny.en}
+      - YODEL_STT_CACHE=/data/stt-models
+    volumes:
+      - yodel_stt_models:/data/stt-models
+    ports:
+      - "127.0.0.1:${YODEL_BASE_PORT:-8787}:8787"
 
   cloudflared:
     image: cloudflare/cloudflared:latest
@@ -16,4 +20,9 @@ services:
     profiles: ["tunnel"]
     depends_on:
       - yodel-base
-    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
+    command: tunnel --no-autoupdate run
+    environment:
+      - TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN}
+
+volumes:
+  yodel_stt_models:
