@@ -6,11 +6,10 @@
 
 ## 🔴 High-Priority Decisions (Reply Anytime to Steer the Grind)
 
-- [ ] **First Live TestFlight + Play Internal Build Gate (Ready Whenever You Say "Go")**
-  - All 4 Store CI credentials are minted, SOPS-archived in private `boundcorp/yodel/secrets/`, and wired into GitHub (`mobile-release`), EAS, and Firebase (see private `boundcorp/yodel/docs/release-ci.md`).
-  - Before the first live `Mobile EAS Build` (`mode=build`, `profile=production`):
-    1. **Play Draft Package Check:** Confirm on first `.aab` upload whether the existing Play draft binds `com.yodelchat.app` cleanly or needs a fresh draft app.
-    2. **Remote Signing Init:** First `eas credentials` / `eas build` run initializes EAS-managed Android upload keystore + iOS distribution cert/profile (`EXPO_NO_CAPABILITY_SYNC=1`). Say the word whenever you want to cut the first TestFlight + Play Internal build!
+- [ ] **Google Play 1-Time Manual First `.aab` Upload (`com.yodelchat.app`)**
+  - **iOS TestFlight is LIVE (`VALID`)!** `v0.1.0 (1)` (`com.yodelchat.app`) passed Apple processing with zero compliance issues.
+  - **Android `v0.1.0 (2)` `.aab` built cleanly on EAS**, and `Mobile Store Upload` verified our Play Service Account — Google Play simply requires the **very first `.aab`** for a brand-new package name (`com.yodelchat.app`) to be uploaded manually once in Play Console (Internal testing → Create new release) before automated Play API uploads can target it.
+  - Signed `.aab` is downloaded and ready at `/home/linked/Downloads/yodel-v0.1.0-build2-com.yodelchat.app.aab` (if draft app `4974479423147131980` is locked to `net.boundcorp.yodel`, create a fresh Play draft for `com.yodelchat.app` and grant `yodel-play-release` app-level release access). Once that first `.aab` is uploaded once, all future Play Internal releases are 100% automated!
 
 ---
 
@@ -34,6 +33,9 @@
 ---
 
 ## ✅ Resolved Decisions
+- **2026-12-28 (First Production EAS Builds + Live iOS TestFlight `v0.1.0 (1)`):**
+  - Minted, SOPS-archived, and wired both EAS remote signing credentials (Android upload keystore + Apple `IOS_DISTRIBUTION` cert & `IOS_APP_STORE` profile with `EXPO_NO_CAPABILITY_SYNC=1`).
+  - Built both **iOS `v0.1.0 (1)`** and **Android `v0.1.0 (2)`** cleanly on EAS `production` (`boundcorp/yodel@d5df28e`), and uploaded iOS `v0.1.0 (1)` to **App Store Connect / TestFlight (`VALID`)**.
 - **2026-12-28 (Store CI Credentials — All 4/4 Minted, SOPS-Archived & Wired):**
   - Expo CI robot token (`mobile-release` env), App Store Connect Team API Key (`App Manager`), Google Play Release Service Account (app-level Play release rights only), and Firebase iOS APNs `.p8` key are all wired and SOPS-archived in private `boundcorp/yodel/secrets/` (full details in private `boundcorp/yodel/docs/release-ci.md`).
 - **2026-12-28 (Auth & Identity v3 Architecture — Full 7-Branch `/grill-me`, Spec: `docs/auth-and-identity.md`):**
