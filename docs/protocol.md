@@ -32,8 +32,8 @@ Yodel eliminates the "Live vs Async" mode switch. **Every utterance streams live
 3. **`CLIP_NACK` (`type=3`):** `[2B targetSenderId uint16 BE][2B baseFrameIndex uint16 BE][4B missingBitmask uint32 BE]`
    * Sent by any receiver with missing frames after a 50–120 ms jittered backoff (up to 3 retries).
    * **Swarm repair:** Both the original transmitter *and* any nearby teammate or blind relay caching `clipId` can retransmit the requested frames!
-4. **`BEACON` (`type=4`):** `[1B batteryPct][1B callsignLen][UTF-8 callsign]` + optional `[1B flags (bit0=hasGps)][4B latE7 int32 BE][4B lonE7 int32 BE][2B altM int16 BE]`
-   * Opt-in encrypted GPS coordinates (`latE7`/`lonE7` in `1e-7` degrees, ~1.1 cm resolution, `altM` signed meters) ride inside the AES-256-GCM ciphertext (~44 B total wire frame). Relays cannot read coordinates; legacy beacons without the trailing 11 bytes remain 100% compatible.
+4. **`BEACON` (`type=4`):** `[1B batteryPct][1B callsignLen][UTF-8 callsign]` + optional `[1B flags (bit0=hasGps, bit1=hasDeviceCert, bit2=hasInventoryHash)][10B GPS][134B DeviceCert][4B inventoryHash uint32 BE]`
+   * Opt-in encrypted GPS coordinates (`latE7`/`lonE7` in `1e-7` degrees, `altM` signed meters), delegated 134 B root-signed Ed25519 `DeviceCert`, and a canonical 4-byte FNV-1a `inventoryHash` over the device's rolling 50-message / 6-hour `(roomId, senderId, msgId)` set ride inside the AES-256-GCM ciphertext (`<= 191 B` total wire frame, well within the 220 B LoRa MTU). Relays cannot read coordinates or inventory hashes; legacy beacons without extensions remain 100% compatible.
 5. **`CLIP_TRANSCRIPT` (`type=5`):** `[1B textLen (<=160)][UTF-8 caption]`
    * Encrypted with the same crew AES-256-GCM key and tagged with the utterance's `(roomId, senderId, clipId)`.
    * Transmitted **2× (40 ms apart)** after `CLIP_END` (~94% survival at 25% RF packet loss) so receivers attach searchable captions to the Verified Voice Feed card AND push a live wrist caption to paired Pebble watches (`KEY_CAPTION_TEXT = 10005`, 256 B inbox).
@@ -43,6 +43,10 @@ Yodel eliminates the "Live vs Async" mode switch. **Every utterance streams live
    * Chunked encrypted progressive image frame (`<= 208 B` total wire on LoRa). Hard LoRa caps: **`<= 5 KB` (`SF7/500k`)**, **`<= 2 KB` (`SF10/250k`)**, strictly **blocked in Meshtastic Text-Only Mode (`mtxt=true`)**, and **preempted immediately** by any live PTT voice frame (`CLIP_FRAME`). Full-resolution images (`<= 512 KB`, `bit1=1`) traverse Cell/Wi-Fi IP uplink only and seamlessly upgrade an existing LoRa preview in-place under the same `(senderId, clipId)`.
 8. **`MEDIA_END` (`type=8`):** `[1B formatId][1B flags (bit1=isFullResTier)][2B totalChunks uint16 BE][4B totalBytes uint32 BE][2B width uint16 BE][2B height uint16 BE][4B crc32 uint32 BE][1B captionLen (<=96)][UTF-8 caption]`
    * Transmitted **2× (40 ms apart)** on RF so receivers verify IEEE CRC-32 and selectively request missing chunks using the exact same `CLIP_NACK` bitmask + swarm repair cache.
+9. **`SYNC_INVENTORY` (`type=9`):** `[1B pageByte (hi4=pageIndex, lo4=totalPages)][1B count (<=25)][4B inventoryHash uint32 BE][count × 7B: roomId u16, senderId u16, msgId u16, kindFlags u8]`
+   * Compact rolling 50-message / 6-hour netsplit inventory page (`<= 205 B` total wire frame; splits 50 messages into at most 2 LoRa packets). Exchanged on `BEACON.inventoryHash` drift with polite background relay backoff (`35–79 ms`) so live voice always wins the channel.
+10. **`SYNC_REQUEST` (`type=10`):** `[2B targetSenderId u16][1B flags (bit0=includeAudio, bit1=requestInventory)][1B count (<=24)][count × 6B: roomId u16, senderId u16, msgId u16]`
+   * Requests either a peer's `SYNC_INVENTORY` (`bit1=1`) or exact missing `(roomId, senderId, msgId)` items (`<= 172 B` total wire frame). Over Cell/Wi-Fi IP uplink, clients auto-backfill with `includeAudio=1`; on RF-only LoRa, clients auto-pull lightweight captions/pins (`includeAudio=0`) and surface a 1-tap **`↻ N MISSED · SYNC`** banner to pull missed voice clips on demand.
 
 ## 2b. Offline QR Crew Sync URI (`yodel://crew/v1`)
 To pair a whole crew offline without typing passphrases or channel lists, Yodel encodes a compact base64url JSON bundle into a scannable QR code:

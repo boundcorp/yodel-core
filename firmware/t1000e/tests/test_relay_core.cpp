@@ -155,13 +155,13 @@ int main() {
   }
   assert(gpsPopped == 3);
 
-  // 9. Rejects invalid packet types (0, 9, 15) and excessive maxHops (0, 15)
-  uint8_t badType0[40], badType9[40], badHops15[40];
+  // 9. Rejects invalid packet types (0, 11, 15) and excessive maxHops (0, 15)
+  uint8_t badType0[40], badType11[40], badHops15[40];
   makePacket(badType0, sizeof(badType0), 2, 0, 101, 1, 1, 0, 2, 8001);
-  makePacket(badType9, sizeof(badType9), 2, 9, 101, 1, 1, 0, 2, 8002);
+  makePacket(badType11, sizeof(badType11), 2, 11, 101, 1, 1, 0, 2, 8002);
   makePacket(badHops15, sizeof(badHops15), 2, YODEL_PKT_LOCATION_PIN, 101, 1, 1, 0, 15, 8003);
   assert(!engine.scheduleIfEligible(badType0, sizeof(badType0), 6000));
-  assert(!engine.scheduleIfEligible(badType9, sizeof(badType9), 6000));
+  assert(!engine.scheduleIfEligible(badType11, sizeof(badType11), 6000));
   assert(!engine.scheduleIfEligible(badHops15, sizeof(badHops15), 6000));
 
   // 10. 32-bit millis() wraparound safety (0xFFFFFFFA -> 0x00000040)
@@ -266,7 +266,9 @@ int main() {
 
     assert(isValidPacketType(YODEL_PKT_MEDIA_CHUNK));
     assert(isValidPacketType(YODEL_PKT_MEDIA_END));
-    assert(!isValidPacketType(9));
+    assert(isValidPacketType(YODEL_PKT_SYNC_INVENTORY));
+    assert(isValidPacketType(YODEL_PKT_SYNC_REQUEST));
+    assert(!isValidPacketType(11));
     assert(mediaRelay.scheduleIfEligible(mChunk, sizeof(mChunk), 5000));
     assert(mediaRelay.scheduleIfEligible(mEnd, sizeof(mEnd), 5000));
     // Must not fire before minimum 35ms media backoff (yielding to live voice)
@@ -282,6 +284,29 @@ int main() {
     assert(((outMedia[7] >> 4) & 0x0F) == 1);
   }
 
-  printf("T1000E_FIRMWARE_HOST_TEST PASS (16/16 suites: dedup, ring64, relay4-fifo, loop-guard, ble-cfg, ble-rx, gps-beacon, location-pin, pkt-validation, millis-wrap, serial-rx-tx, serial-cfg-stat, serial-reject, tx-ring-fifo, cfg-roundtrip, media-relay)\n");
+  // 17. SYNC_INVENTORY (type=9) & SYNC_REQUEST (type=10) blind relay preserves ciphertext + polite backoff
+  {
+    BlindRelayEngine syncRelay;
+    uint8_t invPkt[205];
+    makePacket(invPkt, sizeof(invPkt), 2, YODEL_PKT_SYNC_INVENTORY, 101, 0xA001, 0, 0, 2, 9201);
+    uint8_t reqPkt[96];
+    makePacket(reqPkt, sizeof(reqPkt), 2, YODEL_PKT_SYNC_REQUEST, 101, 0xB002, 0, 0, 2, 9202);
+
+    assert(syncRelay.scheduleIfEligible(invPkt, sizeof(invPkt), 7000));
+    assert(syncRelay.scheduleIfEligible(reqPkt, sizeof(reqPkt), 7000));
+    uint8_t outSync[YODEL_MAX_PACKET_LEN];
+    uint16_t outSyncLen = 0;
+    assert(!syncRelay.popDue(7025, outSync, &outSyncLen));
+    assert(syncRelay.popDue(7100, outSync, &outSyncLen));
+    assert(outSyncLen == sizeof(invPkt));
+    assert(((outSync[7] >> 4) & 0x0F) == 1);
+    assert(memcmp(outSync + 12, invPkt + 12, sizeof(invPkt) - 12) == 0);
+    assert(syncRelay.popDue(7100, outSync, &outSyncLen));
+    assert(outSyncLen == sizeof(reqPkt));
+    assert(((outSync[7] >> 4) & 0x0F) == 1);
+    assert(memcmp(outSync + 12, reqPkt + 12, sizeof(reqPkt) - 12) == 0);
+  }
+
+  printf("T1000E_FIRMWARE_HOST_TEST PASS (17/17 suites: dedup, ring64, relay4-fifo, loop-guard, ble-cfg, ble-rx, gps-beacon, location-pin, pkt-validation, millis-wrap, serial-rx-tx, serial-cfg-stat, serial-reject, tx-ring-fifo, cfg-roundtrip, media-relay, sync-relay)\n");
   return 0;
 }

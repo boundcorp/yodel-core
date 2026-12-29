@@ -15,6 +15,8 @@ static constexpr uint8_t YODEL_PKT_CLIP_TRANSCRIPT = 5;
 static constexpr uint8_t YODEL_PKT_LOCATION_PIN = 6;
 static constexpr uint8_t YODEL_PKT_MEDIA_CHUNK = 7;
 static constexpr uint8_t YODEL_PKT_MEDIA_END = 8;
+static constexpr uint8_t YODEL_PKT_SYNC_INVENTORY = 9;
+static constexpr uint8_t YODEL_PKT_SYNC_REQUEST = 10;
 static constexpr uint8_t YODEL_MAX_ALLOWED_HOPS = 4;
 static constexpr size_t YODEL_MIN_PACKET_LEN = 24;  // 12B header + 12B AES-GCM tag
 static constexpr size_t YODEL_MAX_PACKET_LEN = 240;
@@ -22,7 +24,7 @@ static constexpr size_t DEDUP_RING_SIZE = 64;
 static constexpr size_t RELAY_QUEUE_SIZE = 4;
 
 inline bool isValidPacketType(uint8_t ptype) {
-  return ptype >= YODEL_PKT_CLIP_FRAME && ptype <= YODEL_PKT_MEDIA_END;
+  return ptype >= YODEL_PKT_CLIP_FRAME && ptype <= YODEL_PKT_SYNC_REQUEST;
 }
 
 /**
@@ -128,11 +130,14 @@ class BlindRelayEngine {
     slot.len = static_cast<uint16_t>(len);
 
     // Tight jitter for live audio (8-17 ms), medium for control/NACK/beacon/pin,
-    // widest for background MEDIA_CHUNK/MEDIA_END so live voice always wins the channel.
+    // widest for background MEDIA & SYNC catch-up so live voice always wins the channel.
+    const bool isBackground =
+        (ptype == YODEL_PKT_MEDIA_CHUNK || ptype == YODEL_PKT_MEDIA_END ||
+         ptype == YODEL_PKT_SYNC_INVENTORY || ptype == YODEL_PKT_SYNC_REQUEST);
     const uint32_t backoff =
         (ptype == YODEL_PKT_CLIP_FRAME)
             ? (8U + (nowMs % 10U))
-            : ((ptype == YODEL_PKT_MEDIA_CHUNK || ptype == YODEL_PKT_MEDIA_END)
+            : (isBackground
                    ? (35U + (nowMs % 45U))
                    : (20U + (nowMs % 35U)));
     slot.dueMs = nowMs + backoff;
