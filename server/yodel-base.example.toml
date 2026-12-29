@@ -1,0 +1,23 @@
+# Yodel Base Configuration File
+# Copy to `yodel-base.toml` (gitignored) and customize for your server.
+
+[server]
+name = "Yodel Base"
+owner_username = "admin"
+require_browser_auth = true
+allow_registration = false
+allow_public_crews = true
+stt_model = "small.en"
+
+[[crews]]
+slug = "default"
+name = "Alpha Crew"
+owner_username = "admin"
+passphrase = "open-mesh"
+is_public = false
+rooms = [
+  { id = 101, name = "#MAIN" },
+  { id = 102, name = "#SQUAD" },
+  { id = 103, name = "#CAMP" },
+  { id = 104, name = "#LONG-RANGE" },
+]

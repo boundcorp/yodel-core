@@ -226,12 +226,31 @@ class LocalSttEngine:
             words_out = []
             raw_parts = []
             wire_parts = []
+            in_unintelligible_run = False
+
+            def push_token(tok: str, prob: float) -> None:
+                nonlocal in_unintelligible_run
+                if prob < 0.40:
+                    if not in_unintelligible_run:
+                        words_out.append({"w": "[… unintelligible …]", "p": round(prob, 2), "unintelligible": True})
+                        raw_parts.append("[… unintelligible …]")
+                        wire_parts.append("[… unintelligible …]")
+                        in_unintelligible_run = True
+                else:
+                    in_unintelligible_run = False
+                    words_out.append({"w": tok, "p": round(prob, 2), "unintelligible": False})
+                    raw_parts.append(tok)
+                    if prob < 0.72:
+                        wire_parts.append(f"~{tok}~")
+                    else:
+                        wire_parts.append(tok)
+
             for seg in seg_list:
                 if getattr(seg, "no_speech_prob", 0.0) > 0.58:
                     continue
                 if getattr(seg, "compression_ratio", 1.0) > 2.3:
                     continue
-                if getattr(seg, "avg_logprob", 0.0) < -1.05:
+                if getattr(seg, "avg_logprob", 0.0) < -1.15:
                     continue
                 seg_words = getattr(seg, "words", None) or []
                 if seg_words:
@@ -240,32 +259,26 @@ class LocalSttEngine:
                         if not tok:
                             continue
                         prob = float(max(0.0, min(1.0, getattr(w, "probability", 0.8))))
-                        words_out.append({"w": tok, "p": round(prob, 2)})
-                        raw_parts.append(tok)
-                        if prob < 0.60:
-                            wire_parts.append(f"[{tok}?]")
-                        else:
-                            wire_parts.append(tok)
+                        push_token(tok, prob)
                 else:
                     t = seg.text.strip()
                     if t:
                         p = float(max(0.0, min(1.0, np.exp(getattr(seg, "avg_logprob", -0.3)))))
                         for tok in t.split():
-                            words_out.append({"w": tok, "p": round(p, 2)})
-                            raw_parts.append(tok)
-                            wire_parts.append(f"[{tok}?]" if p < 0.60 else tok)
+                            push_token(tok, p)
 
+            intelligible = [x for x in words_out if not x.get("unintelligible")]
             clean_text = " ".join(raw_parts).strip()
             low = clean_text.lower().strip(".!?, ")
-            if low in ("", "thank you", "thanks for watching", "you", "bye", "mbc", "uh", "um", "hmm", "okay", "yeah"):
-                if len(words_out) <= 2 and (not words_out or sum(x["p"] for x in words_out) / len(words_out) < 0.72):
-                    return {"unclear": True, "confidence": 0, "text": "", "wireText": "", "words": []}
-            if not words_out:
+            if not intelligible:
                 return {"unclear": True, "confidence": 0, "text": "", "wireText": "", "words": []}
+            if low in ("", "thank you", "thanks for watching", "you", "bye", "mbc", "uh", "um", "hmm", "okay", "yeah"):
+                if len(intelligible) <= 2 and (sum(x["p"] for x in intelligible) / len(intelligible) < 0.75):
+                    return {"unclear": True, "confidence": 0, "text": "", "wireText": "", "words": []}
 
             avg_prob = sum(x["p"] for x in words_out) / len(words_out)
             conf_pct = int(round(avg_prob * 100))
-            if conf_pct < 45:
+            if conf_pct < 38:
                 return {"unclear": True, "confidence": conf_pct, "text": "", "wireText": "", "words": []}
 
             wire_text = " ".join(wire_parts).strip()[:160]

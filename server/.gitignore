@@ -1,5 +1,5 @@
 .env
-.env.*
-!.env.example
+yodel-base.toml
+*.sqlite3
 __pycache__/
 *.pyc

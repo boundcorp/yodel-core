@@ -6,10 +6,17 @@ services:
     environment:
       - YODEL_HOST=0.0.0.0
       - YODEL_PORT=8787
+      - YODEL_DATA_DIR=/data
       - YODEL_STT_MODEL=${YODEL_STT_MODEL:-small.en}
       - YODEL_STT_CACHE=/data/stt-models
+      - YODEL_OWNER_USERNAME=${YODEL_OWNER_USERNAME:-admin}
+      - YODEL_OWNER_PASSWORD=${YODEL_OWNER_PASSWORD:-}
+      - YODEL_CSRF_ORIGINS=${YODEL_CSRF_ORIGINS:-}
+      - DJANGO_SECRET_KEY=${DJANGO_SECRET_KEY:-}
     volumes:
+      - yodel_base_data:/data
       - yodel_stt_models:/data/stt-models
+      - ./yodel-base.toml:/data/yodel-base.toml:ro
     ports:
       - "127.0.0.1:${YODEL_BASE_PORT:-8787}:8787"
 
@@ -25,4 +32,5 @@ services:
       - TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN}
 
 volumes:
+  yodel_base_data:
   yodel_stt_models:

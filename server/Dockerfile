@@ -4,16 +4,28 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libopus0 \
     && rm -rf /var/lib/apt/lists/*
 
-RUN pip install --no-cache-dir aiohttp cryptography numpy faster-whisper
+RUN pip install --no-cache-dir \
+    django \
+    "uvicorn[standard]" \
+    aiohttp \
+    cryptography \
+    numpy \
+    faster-whisper
 
 WORKDIR /app
 COPY yodel_base.py /app/yodel_base.py
+COPY asgi.py /app/asgi.py
+COPY manage.py /app/manage.py
+COPY yodel-base.example.toml /app/yodel-base.example.toml
+COPY yodel_django /app/yodel_django
+COPY templates /app/templates
 COPY static /app/static
 
 ENV YODEL_HOST=0.0.0.0
 ENV YODEL_PORT=8787
+ENV YODEL_DATA_DIR=/data
 ENV YODEL_STT_MODEL=small.en
 ENV YODEL_STT_CACHE=/data/stt-models
 EXPOSE 8787
 
-CMD ["python3", "/app/yodel_base.py"]
+CMD ["uvicorn", "asgi:application", "--host", "0.0.0.0", "--port", "8787", "--proxy-headers", "--forwarded-allow-ips=*"]

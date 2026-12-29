@@ -1,0 +1,307 @@
+#!/usr/bin/env python3
+"""
+Yodel Base ASGI Application — Unified Django Auth + Zero-Knowledge WebSocket Broker & Console.
+
+- HTTP (`/`, `/login/`, `/logout/`, `/admin/`, `/api/*`, `/healthz`):
+  Served by Django with full SessionMiddleware, AuthenticationMiddleware, CSRF, ORM, and TOML config sync.
+- WebSocket `/ws?topic=<hex>`:
+  Zero-knowledge binary Yodel v2 packet broker for mobile clients.
+- WebSocket `/console-ws`:
+  Authenticated browser Walkie-Talkie Console (verifies Django `sessionid` cookie before accepting!)
+  with real libopus 8k + offline faster-whisper small.en STT.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import json
+import os
+import struct
+import time
+import urllib.parse
+import zlib
+from http.cookies import SimpleCookie
+from typing import Optional
+
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "yodel_django.settings")
+
+import django
+
+django.setup()
+
+from asgiref.sync import sync_to_async
+from django.conf import settings as django_settings
+from django.contrib.auth import get_user_model
+from django.contrib.sessions.backends.db import SessionStore
+from django.core.asgi import get_asgi_application
+from django.core.management import call_command
+
+from yodel_django.config_loader import sync_toml_to_db
+from yodel_django.models import Crew, ServerConfig
+
+# Ensure DB schema + yodel-base.toml config reconciliation run cleanly at boot
+call_command("migrate", verbosity=0)
+SERVER_CFG = sync_toml_to_db()
+os.environ["YODEL_SERVER_NAME"] = SERVER_CFG.name
+os.environ["YODEL_STT_MODEL"] = SERVER_CFG.stt_model
+
+import yodel_base  # noqa: E402
+
+yodel_base.SERVER_NAME = SERVER_CFG.name
+yodel_base.STT.model_name = SERVER_CFG.stt_model
+yodel_base.STT.preload()
+
+django_http_app = get_asgi_application()
+
+
+class AsgiWebSocketAdapter:
+    """Thin adapter giving ASGI WebSocket send/receive the `.send_bytes` / `.send_json` / `.closed` API used by yodel_base."""
+
+    def __init__(self, send):
+        self._send = send
+        self.closed = False
+
+    async def send_bytes(self, data: bytes) -> None:
+        if self.closed:
+            return
+        await self._send({"type": "websocket.send", "bytes": data})
+
+    async def send_json(self, obj: dict) -> None:
+        if self.closed:
+            return
+        await self._send({"type": "websocket.send", "text": json.dumps(obj)})
+
+
+@sync_to_async
+def _authenticate_ws_cookie(cookie_header: str):
+    cfg = ServerConfig.objects.select_related("owner").first()
+    require_auth = cfg.require_browser_auth if cfg else True
+    if not cookie_header:
+        return None, require_auth, cfg
+    jar = SimpleCookie()
+    jar.load(cookie_header)
+    morsel = jar.get(django_settings.SESSION_COOKIE_NAME)
+    if not morsel:
+        return None, require_auth, cfg
+    store = SessionStore(session_key=morsel.value)
+    uid = store.get("_auth_user_id")
+    if not uid:
+        return None, require_auth, cfg
+    User = get_user_model()
+    user = User.objects.filter(pk=uid, is_active=True).first()
+    return user, require_auth, cfg
+
+
+@sync_to_async
+def _get_public_crews_payload() -> list:
+    out = []
+    for c in Crew.objects.filter(is_public=True).select_related("owner"):
+        out.append(
+            {
+                "slug": c.slug,
+                "name": c.name,
+                "owner": c.owner.username if c.owner else None,
+                "roomCount": len(c.rooms_list()),
+            }
+        )
+    return out
+
+
+async def _handle_raw_ws(scope, receive, send):
+    qs = urllib.parse.parse_qs(scope.get("query_string", b"").decode("utf-8"))
+    topic = (qs.get("topic", [""])[0] or "").strip().lower()
+    if len(topic) < 16 or len(topic) > 64 or not all(c in "0123456789abcdef" for c in topic):
+        await send({"type": "websocket.close", "code": 4400})
+        return
+    await send({"type": "websocket.accept"})
+    adapter = AsgiWebSocketAdapter(send)
+    yodel_base.BROKER.add_raw(topic, adapter)
+    try:
+        while True:
+            ev = await receive()
+            if ev["type"] == "websocket.disconnect":
+                break
+            if ev["type"] == "websocket.receive":
+                raw = ev.get("bytes")
+                if raw and len(raw) >= 24:
+                    await yodel_base.BROKER.broadcast_wire(topic, raw, exclude_raw=adapter)
+    finally:
+        adapter.closed = True
+        yodel_base.BROKER.remove_raw(topic, adapter)
+
+
+async def _handle_console_ws(scope, receive, send):
+    headers = {k.lower(): v.decode("latin1") for k, v in scope.get("headers", [])}
+    user, require_auth, cfg = await _authenticate_ws_cookie(headers.get("cookie", ""))
+    if require_auth and user is None:
+        await send({"type": "websocket.close", "code": 4401})
+        return
+
+    await send({"type": "websocket.accept"})
+    adapter = AsgiWebSocketAdapter(send)
+    sess = yodel_base.ConsoleSession(
+        ws=adapter,
+        callsign=(user.username.upper()[:16] if user else "BASE-DESK"),
+        encoder=yodel_base.OPUS.new_encoder(8000),
+        decoder=yodel_base.OPUS.new_decoder(),
+    )
+    sess.topic = yodel_base.compute_crew_topic_hex(sess.passphrase)
+    yodel_base.BROKER.add_console(sess.topic, sess)
+    pub_crews = await _get_public_crews_payload()
+    await adapter.send_json({
+        "kind": "ready",
+        "serverName": cfg.name if cfg else yodel_base.SERVER_NAME,
+        "serverOwner": cfg.owner.username if (cfg and cfg.owner) else None,
+        "username": user.username if user else "guest",
+        "opusAvailable": yodel_base.OPUS.available,
+        "sttStatus": yodel_base.STT.status,
+        "senderId": sess.sender_id,
+        "topic": sess.topic,
+        "rawClients": len(yodel_base.BROKER.raw_clients.get(sess.topic, ())),
+        "publicCrews": pub_crews,
+    })
+
+    try:
+        while True:
+            ev = await receive()
+            if ev["type"] == "websocket.disconnect":
+                break
+            if ev["type"] != "websocket.receive":
+                continue
+
+            if ev.get("text") is not None:
+                data = json.loads(ev["text"])
+                act = data.get("action")
+                if act == "configure":
+                    yodel_base.BROKER.remove_console(sess.topic, sess)
+                    sess.passphrase = str(data.get("passphrase", "open-mesh") or "open-mesh")
+                    sess.callsign = str(data.get("callsign", sess.callsign) or "BASE-DESK")[:16]
+                    sess.room_id = int(data.get("roomId", 101))
+                    sess.topic = yodel_base.compute_crew_topic_hex(sess.passphrase)
+                    yodel_base.BROKER.add_console(sess.topic, sess)
+                    await yodel_base.send_console_beacon(sess, data.get("lat"), data.get("lon"), data.get("altM"))
+                    await adapter.send_json({
+                        "kind": "configured",
+                        "serverName": cfg.name if cfg else yodel_base.SERVER_NAME,
+                        "topic": sess.topic,
+                        "callsign": sess.callsign,
+                        "roomId": sess.room_id,
+                        "sttStatus": yodel_base.STT.status,
+                        "rawClients": len(yodel_base.BROKER.raw_clients.get(sess.topic, ())),
+                    })
+                elif act == "ptt_start":
+                    sess.clip_counter = (sess.clip_counter + 1) & 0x7FFF or 1
+                    sess.active_clip_id = sess.clip_counter
+                    sess.active_frame_idx = 0
+                    sess.active_tx_pcm = []
+                    sess.tx_started_ms = time.time() * 1000.0
+                elif act == "ptt_stop":
+                    if sess.active_clip_id is not None and sess.active_frame_idx > 0:
+                        clip_id = sess.active_clip_id
+                        room_id = sess.room_id
+                        dur_ms = max(60, int(time.time() * 1000.0 - sess.tx_started_ms))
+                        end_pl = struct.pack(">BHH", yodel_base.CODEC_OPUS_8K, sess.active_frame_idx, min(dur_ms, 65000))
+                        for _ in range(2):
+                            sess.nonce_counter += 1
+                            wire = yodel_base.seal_packet(sess.passphrase, yodel_base.TYPE_CLIP_END, room_id, sess.sender_id, clip_id, end_pl, sess.nonce_counter)
+                            await yodel_base.BROKER.broadcast_wire(sess.topic, wire, exclude_console=sess)
+                        await adapter.send_json({
+                            "kind": "tx_done",
+                            "clipId": clip_id,
+                            "roomId": room_id,
+                            "frames": sess.active_frame_idx,
+                            "durationMs": dur_ms,
+                        })
+                        if sess.active_tx_pcm:
+                            asyncio.create_task(yodel_base.transcribe_and_broadcast_tx(sess, room_id, clip_id, list(sess.active_tx_pcm)))
+                    sess.active_clip_id = None
+                    sess.active_tx_pcm = []
+                elif act == "text":
+                    txt = str(data.get("text", "")).strip()[:160]
+                    if txt:
+                        sess.clip_counter = (sess.clip_counter + 1) & 0x7FFF or 1
+                        raw_t = txt.encode("utf-8")[:160]
+                        pl = struct.pack(">B", len(raw_t)) + raw_t
+                        sess.nonce_counter += 1
+                        wire = yodel_base.seal_packet(sess.passphrase, yodel_base.TYPE_CLIP_TRANSCRIPT, sess.room_id, sess.sender_id, sess.clip_counter, pl, sess.nonce_counter)
+                        await yodel_base.BROKER.broadcast_wire(sess.topic, wire, exclude_console=sess)
+                elif act == "pin":
+                    lat = float(data.get("lat", 0.0))
+                    lon = float(data.get("lon", 0.0))
+                    alt_m = int(data.get("altM", 0))
+                    label = str(data.get("label", "Rally Point")).strip()[:48] or "Rally Point"
+                    raw_l = label.encode("utf-8")[:48]
+                    pl = struct.pack(">iihB", int(round(lat * 1e7)), int(round(lon * 1e7)), max(-32000, min(32000, alt_m)), len(raw_l)) + raw_l
+                    sess.nonce_counter += 1
+                    wire = yodel_base.seal_packet(sess.passphrase, yodel_base.TYPE_LOCATION_PIN, sess.room_id, sess.sender_id, 0, pl, sess.nonce_counter)
+                    await yodel_base.BROKER.broadcast_wire(sess.topic, wire, exclude_console=sess)
+                elif act == "photo":
+                    b64 = str(data.get("base64", ""))
+                    raw = base64.b64decode(b64) if b64 else b""
+                    if 0 < len(raw) <= 512 * 1024:
+                        fmt_id = int(data.get("formatId", 1))
+                        width = int(data.get("width", 640))
+                        height = int(data.get("height", 480))
+                        caption = str(data.get("caption", "")).strip()[:80]
+                        sess.clip_counter = (sess.clip_counter + 1) & 0x7FFF or 1
+                        clip_id = sess.clip_counter
+                        chunk_sz = 180
+                        chunks = [raw[i : i + chunk_sz] for i in range(0, len(raw), chunk_sz)]
+                        flags = 0x02 if len(raw) > 5120 else 0x00
+                        for idx, ch in enumerate(chunks):
+                            pl = struct.pack(">BHB", fmt_id, idx, flags) + ch
+                            sess.nonce_counter += 1
+                            wire = yodel_base.seal_packet(sess.passphrase, yodel_base.TYPE_MEDIA_CHUNK, sess.room_id, sess.sender_id, clip_id, pl, sess.nonce_counter)
+                            await yodel_base.BROKER.broadcast_wire(sess.topic, wire, exclude_console=sess)
+                        crc_val = zlib.crc32(raw) & 0xFFFFFFFF
+                        raw_c = caption.encode("utf-8")[:80]
+                        end_pl = struct.pack(">BBHIHHIB", fmt_id, flags, len(chunks), len(raw), width, height, crc_val, len(raw_c)) + raw_c
+                        for _ in range(2):
+                            sess.nonce_counter += 1
+                            wire = yodel_base.seal_packet(sess.passphrase, yodel_base.TYPE_MEDIA_END, sess.room_id, sess.sender_id, clip_id, end_pl, sess.nonce_counter)
+                            await yodel_base.BROKER.broadcast_wire(sess.topic, wire, exclude_console=sess)
+                elif act == "beacon":
+                    await yodel_base.send_console_beacon(sess, data.get("lat"), data.get("lon"), data.get("altM"))
+            elif ev.get("bytes") and ev["bytes"].startswith(b"PCM0"):
+                if sess.active_clip_id is None or not sess.encoder:
+                    continue
+                pcm = ev["bytes"][4:]
+                if len(sess.active_tx_pcm) < 500:
+                    sess.active_tx_pcm.append(pcm)
+                opus_frame = yodel_base.OPUS.encode_60ms(sess.encoder, pcm)
+                if opus_frame:
+                    pl = struct.pack(">BHB", yodel_base.CODEC_OPUS_8K, sess.active_frame_idx, 0) + opus_frame
+                    sess.nonce_counter += 1
+                    wire = yodel_base.seal_packet(sess.passphrase, yodel_base.TYPE_CLIP_FRAME, sess.room_id, sess.sender_id, sess.active_clip_id, pl, sess.nonce_counter)
+                    sess.active_frame_idx += 1
+                    await yodel_base.BROKER.broadcast_wire(sess.topic, wire, exclude_console=sess)
+    finally:
+        adapter.closed = True
+        yodel_base.BROKER.remove_console(sess.topic, sess)
+        yodel_base.OPUS.destroy_encoder(sess.encoder)
+        yodel_base.OPUS.destroy_decoder(sess.decoder)
+
+
+async def application(scope, receive, send):
+    if scope["type"] == "lifespan":
+        while True:
+            msg = await receive()
+            if msg["type"] == "lifespan.startup":
+                await send({"type": "lifespan.startup.complete"})
+            elif msg["type"] == "lifespan.shutdown":
+                await send({"type": "lifespan.shutdown.complete"})
+                return
+        return
+
+    if scope["type"] == "websocket":
+        path = scope.get("path", "")
+        if path == "/ws":
+            await _handle_raw_ws(scope, receive, send)
+        elif path == "/console-ws":
+            await _handle_console_ws(scope, receive, send)
+        else:
+            await send({"type": "websocket.close", "code": 4404})
+        return
+
+    await django_http_app(scope, receive, send)

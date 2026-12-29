@@ -361,12 +361,28 @@
       font-size: 14px; line-height: 1.45; color: var(--text);
     }
     .msg-quote.unclear { color: var(--muted); font-style: italic; font-size: 12px; }
-    .w-unsure {
-      color: #f59e0b;
-      border-bottom: 1px dashed rgba(245, 158, 11, 0.75);
-      background: rgba(245, 158, 11, 0.10);
-      padding: 0 3px; border-radius: 4px;
+    .w-muffled {
+      color: var(--muted);
+      transition: opacity 0.15s;
       cursor: help;
+    }
+    .w-unintelligible {
+      display: inline-block;
+      font-family: ui-monospace, monospace;
+      font-size: 11px;
+      font-style: italic;
+      color: var(--muted);
+      background: var(--bg);
+      border: 1px dashed var(--border);
+      padding: 0 6px;
+      border-radius: 6px;
+      opacity: 0.78;
+      cursor: help;
+    }
+    .role-pill {
+      font-family: ui-monospace, monospace; font-size: 10px; font-weight: 800;
+      padding: 4px 8px; border-radius: 8px;
+      border: 1px solid var(--beacon); color: var(--beacon); background: var(--beacon-soft);
     }
     .conf-pill {
       display: inline-block; margin-left: 8px;
@@ -441,6 +457,9 @@
         <button id="qrBtn" class="icon-btn" title="Show scannable Crew QR with server name & key">📱 CREW QR</button>
         <button id="cuesBtn" class="icon-btn ok" title="Toggle radio start/stop audio cues">🔔 CUES</button>
         <button id="themeBtn" class="icon-btn" title="Toggle Dark / Daylight mode">☀ DAYLIGHT</button>
+        <span id="userBadge" class="pill" style="display:none"></span>
+        <a id="adminLink" href="/admin/" class="icon-btn" style="display:none;text-decoration:none">⚙ ADMIN</a>
+        <a id="logoutLink" href="/logout/" class="icon-btn" style="display:none;text-decoration:none">LOGOUT</a>
       </div>
     </header>
 
@@ -449,11 +468,15 @@
       <div class="stack">
         <section class="card">
           <div class="sec-label">
-            <span>CREW CHANNELS</span>
+            <span id="crewHeaderTitle">CREW CHANNELS</span>
             <span style="display:flex;align-items:center;gap:8px">
-              <button id="crewVisBtn" class="icon-btn" style="padding:3px 8px;font-size:10px" title="Toggle crew Private / Public visibility at the server level">🔒 PRIVATE CREW</button>
+              <button id="crewVisBtn" class="icon-btn" style="padding:3px 8px;font-size:10px" title="Toggle crew Private / Public visibility (Crew/Server Owner)">🔒 PRIVATE CREW</button>
               <span id="phoneCountLabel">PHONES: 0</span>
             </span>
+          </div>
+          <div id="crewPickerRow" style="display:none;gap:6px;align-items:center;margin-bottom:10px">
+            <select id="crewSelect" style="flex:1;padding:7px 9px;font-size:12px;font-weight:700"></select>
+            <span id="crewOwnerTag" style="font-family:ui-monospace,monospace;font-size:10px;color:var(--muted)"></span>
           </div>
           <div id="roomsGrid" class="rooms"></div>
           <div id="publicDirWrap" style="margin-top:10px;display:none">
@@ -580,6 +603,80 @@ const ROOMS = [
 ];
 let serverName = 'Yodel Base';
 let crewIsPublic = false;
+let serverCrews = [];
+let activeCrewSlug = 'default';
+let currentUserInfo = null;
+
+function getCookie(name) {
+  const m = document.cookie.match(new RegExp('(?:^|; )' + name + '=([^;]*)'));
+  return m ? decodeURIComponent(m[1]) : '';
+}
+
+async function loadDjangoContext() {
+  try {
+    const resp = await fetch('/api/me');
+    if (resp.status === 401) {
+      window.location.href = '/login/?next=/';
+      return;
+    }
+    const me = await resp.json();
+    currentUserInfo = me;
+    if (me.server?.name) {
+      serverName = me.server.name;
+      document.getElementById('serverTitle').textContent = serverName.toUpperCase();
+    }
+    const userBadge = document.getElementById('userBadge');
+    const adminLink = document.getElementById('adminLink');
+    const logoutLink = document.getElementById('logoutLink');
+    if (me.authenticated) {
+      const role = me.isServerOwner ? ' · SERVER OWNER' : '';
+      userBadge.textContent = `@${me.username}${role}`;
+      userBadge.className = me.isServerOwner ? 'role-pill' : 'pill';
+      userBadge.style.display = 'inline-flex';
+      logoutLink.style.display = 'inline-flex';
+      if (me.isStaff || me.isServerOwner) adminLink.style.display = 'inline-flex';
+      if (!localStorage.getItem('yodel_callsign')) {
+        document.getElementById('callsign').value = me.username.toUpperCase().slice(0, 16);
+      }
+    }
+    serverCrews = me.crews || [];
+    if (serverCrews.length) {
+      const pickerRow = document.getElementById('crewPickerRow');
+      const sel = document.getElementById('crewSelect');
+      pickerRow.style.display = 'flex';
+      sel.innerHTML = '';
+      for (const c of serverCrews) {
+        const opt = document.createElement('option');
+        opt.value = c.slug;
+        opt.textContent = `${c.isPublic ? '🌐' : '🔒'} ${c.name} (owner: @${c.owner || 'admin'})`;
+        sel.appendChild(opt);
+      }
+      const applySelectedCrew = (slug) => {
+        const c = serverCrews.find(x => x.slug === slug) || serverCrews[0];
+        if (!c) return;
+        activeCrewSlug = c.slug;
+        crewIsPublic = Boolean(c.isPublic);
+        document.getElementById('crewVisBtn').textContent = crewIsPublic ? '🌐 PUBLIC CREW' : '🔒 PRIVATE CREW';
+        document.getElementById('crewVisBtn').classList.toggle('ok', crewIsPublic);
+        document.getElementById('crewVisBtn').disabled = !c.canManage;
+        document.getElementById('crewVisBtn').style.opacity = c.canManage ? '1' : '0.55';
+        document.getElementById('crewOwnerTag').textContent = c.isCrewOwner ? 'CREW OWNER' : `@${c.owner || 'admin'}`;
+        if (c.passphrase) {
+          document.getElementById('passphrase').value = c.passphrase;
+        }
+        if (Array.isArray(c.rooms) && c.rooms.length) {
+          ROOMS.length = 0;
+          c.rooms.forEach(r => ROOMS.push({ id: r.id, name: r.name }));
+          if (!ROOMS.some(r => r.id === activeRoomId)) activeRoomId = ROOMS[0].id;
+          renderRooms();
+        }
+        applyConfig();
+      };
+      sel.onchange = () => applySelectedCrew(sel.value);
+      applySelectedCrew(serverCrews[0].slug);
+    }
+  } catch (_) {}
+}
 const RIDER_COLORS = ['#2ceaa3', '#38bdf8', '#f59e0b', '#c084fc', '#fb7185', '#34d399', '#60a5fa'];
 const roomName = (id) => (ROOMS.find(r => r.id === id)?.name || `#${id}`);
 const riderColor = (sid) => RIDER_COLORS[Math.abs(sid || 0) % RIDER_COLORS.length];
@@ -698,20 +795,30 @@ document.getElementById('qrBtn').onclick = () => {
   document.getElementById('qrModal').classList.add('open');
 };
 
-// --- Server-level Private / Public Crew Toggle ---
+// --- Server-level Private / Public Crew Toggle (persisted via Django Crew Owner RBAC) ---
 const crewVisBtn = document.getElementById('crewVisBtn');
-crewVisBtn.onclick = () => {
-  crewIsPublic = !crewIsPublic;
-  crewVisBtn.textContent = crewIsPublic ? '🌐 PUBLIC CREW' : '🔒 PRIVATE CREW';
-  crewVisBtn.classList.toggle('ok', crewIsPublic);
-  if (ws && ws.readyState === 1) {
-    ws.send(JSON.stringify({
-      action: 'set_channel_visibility',
-      roomId: 101,
-      name: `${serverName} (${ROOMS.length} ch)`,
-      isPublic: crewIsPublic,
-    }));
-  }
+crewVisBtn.onclick = async () => {
+  const nextPub = !crewIsPublic;
+  try {
+    const resp = await fetch(`/api/crews/${encodeURIComponent(activeCrewSlug)}/visibility`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRFToken': getCookie('csrftoken'),
+      },
+      body: JSON.stringify({ isPublic: nextPub }),
+    });
+    if (!resp.ok) {
+      const err = await resp.json().catch(() => ({}));
+      alert(err.error || 'Only the Crew Owner or Server Owner can change visibility.');
+      return;
+    }
+    crewIsPublic = nextPub;
+    const c = serverCrews.find(x => x.slug === activeCrewSlug);
+    if (c) c.isPublic = nextPub;
+    crewVisBtn.textContent = crewIsPublic ? '🌐 PUBLIC CREW' : '🔒 PRIVATE CREW';
+    crewVisBtn.classList.toggle('ok', crewIsPublic);
+  } catch (_) {}
 };
 
 // --- Rooms UI (all channels inherit server Private/Public context) ---
@@ -1051,10 +1158,18 @@ function attachQuoteToCard(card, msg) {
     msg.words.forEach((item, idx) => {
       if (idx > 0) q.appendChild(document.createTextNode(' '));
       const p = Number(item.p ?? 1);
-      if (p < 0.60) {
+      if (item.unintelligible || p < 0.40) {
         const sp = document.createElement('span');
-        sp.className = 'w-unsure';
-        sp.title = `Uncertain word (${Math.round(p * 100)}% confidence)`;
+        sp.className = 'w-unintelligible';
+        sp.title = `Very low confidence (${Math.round(p * 100)}%) — tap ▶ REPLAY to listen`;
+        sp.textContent = '[… unintelligible …]';
+        q.appendChild(sp);
+      } else if (p < 0.72) {
+        const sp = document.createElement('span');
+        sp.className = 'w-muffled';
+        const op = (0.44 + ((p - 0.40) / 0.32) * 0.38).toFixed(2);
+        sp.style.opacity = op;
+        sp.title = `Muffled / uncertain (${Math.round(p * 100)}% confidence)`;
         sp.textContent = item.w;
         q.appendChild(sp);
       } else {
@@ -1062,14 +1177,21 @@ function attachQuoteToCard(card, msg) {
       }
     });
   } else {
-    // Parse inline [word?] markers when received over compact LoRa/WS packet
-    const parts = String(msg.text || '').split(/(\[[^\]]+\?\])/g);
+    // Parse inline [… unintelligible …] and ~muffled~ markers received over compact wire packets
+    const parts = String(msg.text || '').split(/(\[… unintelligible …\]|~[^~]+~)/g);
     for (const part of parts) {
-      if (part.startsWith('[') && part.endsWith('?]')) {
+      if (part === '[… unintelligible …]') {
         const sp = document.createElement('span');
-        sp.className = 'w-unsure';
-        sp.title = 'Low-confidence word';
-        sp.textContent = part.slice(1, -2);
+        sp.className = 'w-unintelligible';
+        sp.title = 'Unintelligible audio segment';
+        sp.textContent = part;
+        q.appendChild(sp);
+      } else if (part.startsWith('~') && part.endsWith('~') && part.length > 2) {
+        const sp = document.createElement('span');
+        sp.className = 'w-muffled';
+        sp.style.opacity = '0.58';
+        sp.title = 'Muffled / uncertain word';
+        sp.textContent = part.slice(1, -1);
         q.appendChild(sp);
       } else if (part) {
         q.appendChild(document.createTextNode(part));
@@ -1112,7 +1234,11 @@ function connectWs() {
     statusPill.className = 'pill ok';
     applyConfig();
   };
-  ws.onclose = () => {
+  ws.onclose = (ev) => {
+    if (ev.code === 4401) {
+      window.location.href = '/login/?next=/';
+      return;
+    }
     statusPill.innerHTML = '<span class="dot"></span><span>RECONNECTING…</span>';
     statusPill.className = 'pill';
     setTimeout(connectWs, 1500);
@@ -1175,7 +1301,7 @@ function connectWs() {
         badgeClass: 'ok',
         roomId: msg.roomId,
         accentColor: riderColor(msg.senderId),
-        sub: `${msg.totalFrames} Opus fr · ${(msg.durationMs / 1000).toFixed(1)}s`,
+        sub: `${(msg.durationMs / 1000).toFixed(1)}s`,
         replayChunks: chunks,
       });
       clipCards.set(key, card);
@@ -1230,7 +1356,7 @@ function connectWs() {
         badgeClass: 'beacon',
         roomId: msg.roomId || activeRoomId,
         out: true,
-        sub: `${msg.frames} live Opus 8k fr · ${((msg.durationMs || 0) / 1000).toFixed(1)}s · transcribing…`,
+        sub: `${((msg.durationMs || 0) / 1000).toFixed(1)}s · transcribing…`,
       });
       clipCards.set(key, card);
     }
@@ -1428,7 +1554,7 @@ setInterval(async () => {
   } catch (_) {}
 }, 6000);
 
-connectWs();
+loadDjangoContext().finally(() => connectWs());
 </script>
 </body>
 </html>

@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{ server_name }} · Sign In</title>
+  <style>
+    :root {
+      --bg: #0b1016; --surface: #141d27; --panel: #1b2735; --border: #2a3c50;
+      --text: #f4f7fa; --muted: #9eb3c8; --beacon: #ff6a2b; --danger: #f87171;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+      background: radial-gradient(circle at top, #182536, #0b1016 62%);
+      color: var(--text); font-family: Inter, system-ui, sans-serif; padding: 20px;
+    }
+    .card {
+      width: 100%; max-width: 390px; background: var(--surface);
+      border: 1px solid var(--border); border-radius: 20px; padding: 28px 24px;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.45);
+    }
+    .brand { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+    .title { font-size: 20px; font-weight: 900; letter-spacing: 0.05em; }
+    .sub { font-family: ui-monospace, monospace; font-size: 11px; color: var(--beacon); letter-spacing: 0.1em; font-weight: 700; }
+    .owner {
+      font-family: ui-monospace, monospace; font-size: 11px; color: var(--muted);
+      background: var(--bg); border: 1px solid var(--border); border-radius: 10px;
+      padding: 8px 11px; margin-bottom: 18px;
+    }
+    label { display: block; font-family: ui-monospace, monospace; font-size: 10px; color: var(--muted); text-transform: uppercase; font-weight: 800; margin-bottom: 5px; }
+    input {
+      width: 100%; background: var(--bg); color: var(--text);
+      border: 1px solid var(--border); border-radius: 11px; padding: 11px 12px;
+      font-size: 14px; margin-bottom: 14px;
+    }
+    input:focus { outline: none; border-color: var(--beacon); }
+    button {
+      width: 100%; cursor: pointer; padding: 12px; border-radius: 12px;
+      border: none; background: var(--beacon); color: #0b1016;
+      font-weight: 900; font-size: 14px; letter-spacing: 0.05em;
+    }
+    button:hover { filter: brightness(1.06); }
+    .err {
+      background: rgba(248,113,113,0.12); border: 1px solid var(--danger);
+      color: var(--danger); border-radius: 10px; padding: 9px 11px;
+      font-size: 12px; margin-bottom: 14px; font-weight: 700;
+    }
+    .foot { margin-top: 14px; text-align: center; font-size: 12px; color: var(--muted); }
+    .foot a { color: var(--beacon); text-decoration: none; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <form class="card" method="post">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ next }}" />
+    <div class="brand">
+      <svg width="42" height="42" viewBox="0 0 128 128" fill="none">
+        <rect x="4" y="4" width="120" height="120" rx="28" fill="#FF6A2B"/>
+        <path d="M41 44C47.5 36.8 55.3 33 64 33C72.7 33 80.5 36.8 87 44" stroke="#0B1016" stroke-width="7.5" stroke-linecap="round"/>
+        <path d="M51 54.5C54.8 50.2 59.2 48 64 48C68.8 48 73.2 50.2 77 54.5" stroke="#0B1016" stroke-width="7.5" stroke-linecap="round"/>
+        <path d="M64 60L77.5 76.5L64 89L50.5 76.5L64 60Z" fill="#0B1016"/>
+        <path d="M46 82L59.5 94.5V106H25L46 82Z" fill="#0B1016"/>
+        <path d="M82 82L103 106H68.5V94.5L82 82Z" fill="#0B1016"/>
+      </svg>
+      <div>
+        <div class="title">{{ server_name }}</div>
+        <div class="sub">VOICE MESH RADIO · DJANGO AUTH</div>
+      </div>
+    </div>
+
+    <div class="owner">Server Owner: <strong>@{{ server_owner }}</strong> · Browser Client Auth</div>
+
+    {% if error %}<div class="err">{{ error }}</div>{% endif %}
+
+    <label for="id_username">Username</label>
+    <input id="id_username" name="username" type="text" autocomplete="username" required autofocus />
+
+    <label for="id_password">Password</label>
+    <input id="id_password" name="password" type="password" autocomplete="current-password" required />
+
+    <button type="submit">{% if register_mode %}CREATE ACCOUNT{% else %}SIGN IN TO CONSOLE{% endif %}</button>
+
+    {% if allow_registration %}
+    <div class="foot">
+      {% if register_mode %}
+        Already have an account? <a href="/login/">Sign in</a>
+      {% else %}
+        Need an account? <a href="/register/">Register</a>
+      {% endif %}
+    </div>
+    {% endif %}
+  </form>
+</body>
+</html>
