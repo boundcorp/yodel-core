@@ -1,0 +1,458 @@
+#!/usr/bin/env python3
+"""
+Yodel T1000-E PC Bench Rig — USB-Serial & UDP RF Sniffer, Solo Parrot Repeater,
+Controlled NACK Drop Injector, and Haversine Range CSV Logger.
+
+Speaks the exact T1000-E USB-CDC serial bridge protocol (`yodel_serial_bridge.h`):
+  RX from puck:  YRX,<rssiDbm>,<snrQuarterDb>,<HEX>\n
+  TX to puck:    YTX,<HEX>\n
+  Radio config:  YCFG,<freqKhz>,<sf>,<bwKhz>,<txDbm>\n
+  Relay toggle:  YRELAY,<0|1>\n
+  Status query:  YSTAT\n
+
+Also supports UDP transport (`--udp-port 49152` or `--udp-host`) for hardware-free
+bench testing with Android emulators or `peer_sim.py`.
+
+Examples:
+  python3 scripts/t1000e_bench.py self-test
+  python3 scripts/t1000e_bench.py sniff --serial /dev/ttyACM0 --passphrase open-mesh
+  python3 scripts/t1000e_bench.py parrot --serial /dev/ttyACM0 --drop-rate 0.25 --delay-ms 800
+  python3 scripts/t1000e_bench.py range-csv --serial /dev/ttyACM0 --base-lat 39.5604 --base-lon -119.8129 --out range.csv
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import datetime as dt
+import math
+import os
+import random
+import socket
+import struct
+import sys
+import time
+from typing import Dict, List, Optional, Tuple
+
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+if SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, SCRIPT_DIR)
+
+import peer_sim as ps  # noqa: E402
+
+PKT_TYPE_NAMES = {
+    ps.TYPE_CLIP_FRAME: "CLIP_FRAME",
+    ps.TYPE_CLIP_END: "CLIP_END",
+    ps.TYPE_CLIP_NACK: "CLIP_NACK",
+    ps.TYPE_BEACON: "BEACON",
+    ps.TYPE_CLIP_TRANSCRIPT: "CLIP_TRANSCRIPT",
+    ps.TYPE_LOCATION_PIN: "LOCATION_PIN",
+    ps.TYPE_MEDIA_CHUNK: "MEDIA_CHUNK",
+    ps.TYPE_MEDIA_END: "MEDIA_END",
+}
+
+
+def haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Great-circle distance in meters between two WGS84 coordinates."""
+    r = 6_371_000.0
+    p1 = math.radians(lat1)
+    p2 = math.radians(lat2)
+    dp = math.radians(lat2 - lat1)
+    dl = math.radians(lon2 - lon1)
+    a = math.sin(dp / 2.0) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2.0) ** 2
+    return 2.0 * r * math.atan2(math.sqrt(a), math.sqrt(max(0.0, 1.0 - a)))
+
+
+def parse_yrx_line(line: str) -> Optional[Tuple[int, float, bytes]]:
+    """Parse `YRX,<rssiDbm>,<snrQuarterDb>,<HEX>` into `(rssi_dbm, snr_db, wire_bytes)`."""
+    s = line.strip()
+    if not s.startswith("YRX,"):
+        return None
+    parts = s.split(",", 3)
+    if len(parts) != 4:
+        return None
+    try:
+        rssi = int(parts[1])
+        snr_q = int(parts[2])
+        wire = bytes.fromhex(parts[3].strip())
+    except ValueError:
+        return None
+    if len(wire) < 24:
+        return None
+    return rssi, snr_q / 4.0, wire
+
+
+def format_ytx_line(wire: bytes) -> str:
+    """Format wire packet bytes as a T1000-E serial bridge `YTX,<HEX>\n` command."""
+    return f"YTX,{wire.hex().upper()}\n"
+
+
+def decode_payload_summary(pkt_type: int, pt: bytes) -> Tuple[str, dict]:
+    """Decode human-readable summary + structured fields for a decrypted Yodel v2 payload."""
+    info: dict = {}
+    if pkt_type == ps.TYPE_BEACON and len(pt) >= 2:
+        batt = pt[0]
+        nlen = min(pt[1], len(pt) - 2)
+        name = pt[2 : 2 + nlen].decode("utf-8", errors="replace")
+        info.update({"callsign": name, "battery_pct": batt})
+        rest = pt[2 + nlen :]
+        if len(rest) >= 11 and (rest[0] & 0x01):
+            lat_e7, lon_e7, alt_m = struct.unpack(">iih", rest[1:11])
+            info.update({"lat": lat_e7 / 1e7, "lon": lon_e7 / 1e7, "alt_m": alt_m})
+            return f"callsign={name} batt={batt}% gps=({info['lat']:.5f},{info['lon']:.5f},{alt_m}m)", info
+        return f"callsign={name} batt={batt}%", info
+
+    if pkt_type == ps.TYPE_CLIP_FRAME and len(pt) >= 4:
+        codec, frame_idx, flags = struct.unpack(">BHB", pt[:4])
+        info.update({"codec": codec, "frame_idx": frame_idx, "is_repair": bool(flags & 1), "opus_bytes": len(pt) - 4})
+        tag = "REPAIR" if info["is_repair"] else "LIVE"
+        return f"fr={frame_idx} {tag} opus={len(pt) - 4}B", info
+
+    if pkt_type == ps.TYPE_CLIP_END and len(pt) >= 5:
+        codec, total_fr, dur_ms = struct.unpack(">BHH", pt[:5])
+        info.update({"codec": codec, "total_frames": total_fr, "duration_ms": dur_ms})
+        return f"frames={total_fr} dur={dur_ms}ms", info
+
+    if pkt_type == ps.TYPE_CLIP_NACK and len(pt) >= 6:
+        orig_sender, base_idx, mask = struct.unpack(">HHH", pt[:6])
+        missing = [base_idx + b for b in range(16) if mask & (1 << b)]
+        info.update({"orig_sender": orig_sender, "base_idx": base_idx, "mask": mask, "missing": missing})
+        return f"orig=0x{orig_sender:04X} base={base_idx} mask=0x{mask:04X} missing={missing}", info
+
+    if pkt_type == ps.TYPE_CLIP_TRANSCRIPT and len(pt) >= 1:
+        tlen = min(pt[0], len(pt) - 1)
+        text = pt[1 : 1 + tlen].decode("utf-8", errors="replace")
+        info["text"] = text
+        return f'"{text}"', info
+
+    if pkt_type == ps.TYPE_LOCATION_PIN and len(pt) >= 11:
+        lat_e7, lon_e7, alt_m, llen = struct.unpack(">iihB", pt[:11])
+        label = pt[11 : 11 + min(llen, len(pt) - 11)].decode("utf-8", errors="replace")
+        info.update({"lat": lat_e7 / 1e7, "lon": lon_e7 / 1e7, "alt_m": alt_m, "label": label})
+        return f'pin="{label}" ({info["lat"]:.5f},{info["lon"]:.5f},{alt_m}m)', info
+
+    if pkt_type == ps.TYPE_MEDIA_CHUNK and len(pt) >= 4:
+        fmt_id, idx, flags = struct.unpack(">BHB", pt[:4])
+        info.update({"fmt_id": fmt_id, "chunk_idx": idx, "flags": flags, "bytes": len(pt) - 4})
+        return f"chunk={idx} fmt={fmt_id} {len(pt) - 4}B", info
+
+    if pkt_type == ps.TYPE_MEDIA_END and len(pt) >= 16:
+        fmt_id, flags, total_chunks, total_bytes, w, h, crc, clen = struct.unpack(">BBHIHHIB", pt[:17]) if len(pt) >= 17 else (0, 0, 0, 0, 0, 0, 0, 0)
+        cap = pt[17 : 17 + min(clen, max(0, len(pt) - 17))].decode("utf-8", errors="replace") if len(pt) >= 17 else ""
+        info.update({"total_chunks": total_chunks, "total_bytes": total_bytes, "width": w, "height": h, "caption": cap})
+        return f"chunks={total_chunks} {w}x{h} {total_bytes}B cap=\"{cap}\"", info
+
+    return f"payload={len(pt)}B", info
+
+
+class ParrotRepeater:
+    """
+    Solo RF Parrot Repeater + Controlled NACK Drop Injector.
+
+    Records incoming encrypted voice clips, echoes them back under `parrot_sender_id`,
+    optionally drops a fraction (`drop_rate`) of initial live frames, and responds to
+    incoming `CLIP_NACK` packets with `isRepair=1` repair frames.
+    """
+
+    def __init__(
+        self,
+        passphrase: str,
+        parrot_sender_id: int = 0x5041,  # "PA"
+        drop_rate: float = 0.0,
+        seed: Optional[int] = None,
+    ) -> None:
+        self.passphrase = passphrase
+        self.parrot_sender_id = parrot_sender_id
+        self.drop_rate = max(0.0, min(0.85, drop_rate))
+        self.rng = random.Random(seed)
+        self.nonce_counter = 50_000
+        self.next_clip_id = 9001
+        self.rx_clips: Dict[Tuple[int, int, int], Dict[int, bytes]] = {}
+        self.echoed_clips: Dict[Tuple[int, int], Dict[int, bytes]] = {}
+
+    def _next_salt(self) -> int:
+        self.nonce_counter += 1
+        return self.nonce_counter
+
+    def on_packet(self, wire: bytes) -> List[bytes]:
+        opened = ps.open_packet(self.passphrase, wire)
+        if not opened:
+            return []
+        hdr, pt = opened
+        ptype = hdr["type"]
+        room_id = hdr["room_id"]
+        sid = hdr["sender_id"]
+        clip_id = hdr["clip_id"]
+
+        if sid == self.parrot_sender_id:
+            return []
+
+        if ptype == ps.TYPE_CLIP_FRAME and len(pt) >= 4:
+            _, frame_idx, _ = struct.unpack(">BHB", pt[:4])
+            self.rx_clips.setdefault((room_id, sid, clip_id), {})[frame_idx] = pt[4:]
+            return []
+
+        if ptype == ps.TYPE_CLIP_END and len(pt) >= 5:
+            codec, total_fr, dur_ms = struct.unpack(">BHH", pt[:5])
+            frames = self.rx_clips.pop((room_id, sid, clip_id), {})
+            if not frames:
+                return []
+            echo_clip = self.next_clip_id
+            self.next_clip_id = ((self.next_clip_id + 1) & 0x7FFF) or 1
+            self.echoed_clips[(room_id, echo_clip)] = dict(frames)
+
+            out: List[bytes] = []
+            ordered_indices = sorted(frames.keys())
+            for idx in ordered_indices:
+                # Never drop frame 0 so receiver always initializes session cleanly
+                if idx > 0 and self.drop_rate > 0.0 and self.rng.random() < self.drop_rate:
+                    continue
+                pl = struct.pack(">BHB", codec, idx, 0) + frames[idx]
+                out.append(
+                    ps.seal_packet(
+                        self.passphrase,
+                        ps.TYPE_CLIP_FRAME,
+                        room_id,
+                        self.parrot_sender_id,
+                        echo_clip,
+                        pl,
+                        self._next_salt(),
+                    )
+                )
+            end_pl = struct.pack(">BHH", codec, max(total_fr, len(ordered_indices)), dur_ms)
+            for _ in range(2):
+                out.append(
+                    ps.seal_packet(
+                        self.passphrase,
+                        ps.TYPE_CLIP_END,
+                        room_id,
+                        self.parrot_sender_id,
+                        echo_clip,
+                        end_pl,
+                        self._next_salt(),
+                    )
+                )
+            return out
+
+        if ptype == ps.TYPE_CLIP_NACK and len(pt) >= 6:
+            orig_sender, base_idx, mask = struct.unpack(">HHH", pt[:6])
+            if orig_sender != self.parrot_sender_id:
+                return []
+            stored = self.echoed_clips.get((room_id, clip_id))
+            if not stored:
+                return []
+            repairs: List[bytes] = []
+            for bit in range(16):
+                if mask & (1 << bit):
+                    fidx = base_idx + bit
+                    if fidx in stored:
+                        pl = struct.pack(">BHB", ps.CODEC_OPUS_8K, fidx, 0x01) + stored[fidx]
+                        repairs.append(
+                            ps.seal_packet(
+                                self.passphrase,
+                                ps.TYPE_CLIP_FRAME,
+                                room_id,
+                                self.parrot_sender_id,
+                                clip_id,
+                                pl,
+                                self._next_salt(),
+                            )
+                        )
+            return repairs
+
+        return []
+
+
+class BenchTransport:
+    """Unified USB-Serial (`YRX`/`YTX`) or UDP bench transport."""
+
+    def __init__(self, serial_dev: Optional[str], baud: int, udp_port: int, udp_host: str) -> None:
+        self.serial = None
+        self.sock = None
+        self.udp_target = (udp_host, udp_port)
+        if serial_dev:
+            try:
+                import serial as pyserial  # type: ignore
+            except ImportError as exc:
+                raise RuntimeError("pyserial is required for --serial mode (`pip install pyserial`).") from exc
+            self.serial = pyserial.Serial(serial_dev, baudrate=baud, timeout=0.25)
+        else:
+            self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            self.sock.bind(("0.0.0.0", udp_port))
+            self.sock.settimeout(0.25)
+
+    def recv(self) -> Optional[Tuple[int, float, bytes]]:
+        if self.serial is not None:
+            raw = self.serial.readline()
+            if not raw:
+                return None
+            return parse_yrx_line(raw.decode("utf-8", errors="replace"))
+        assert self.sock is not None
+        try:
+            data, _ = self.sock.recvfrom(1024)
+            if len(data) >= 24:
+                return -72, 9.5, data
+        except socket.timeout:
+            return None
+        return None
+
+    def send(self, wire: bytes) -> None:
+        if self.serial is not None:
+            self.serial.write(format_ytx_line(wire).encode("ascii"))
+            self.serial.flush()
+        elif self.sock is not None:
+            self.sock.sendto(wire, self.udp_target)
+
+    def close(self) -> None:
+        if self.serial is not None:
+            self.serial.close()
+        if self.sock is not None:
+            self.sock.close()
+
+
+def run_self_test() -> int:
+    """Deterministic hardware-free bench verification."""
+    # 1. Serial bridge YRX / YTX framing round-trip
+    b_pl = ps.encode_beacon("LEE-PIXEL", battery_pct=96, lat=39.56044, lon=-119.81287, alt_m=1493)
+    wire = ps.seal_packet("open-mesh", ps.TYPE_BEACON, 101, 0x1234, 0, b_pl, salt=42)
+    ytx = format_ytx_line(wire)
+    assert ytx.startswith("YTX,") and ytx.endswith("\n")
+    yrx = f"YRX,-84,38,{wire.hex().upper()}\n"
+    parsed = parse_yrx_line(yrx)
+    assert parsed is not None
+    rssi, snr, rx_wire = parsed
+    assert rssi == -84 and abs(snr - 9.5) < 1e-6 and rx_wire == wire
+    opened = ps.open_packet("open-mesh", rx_wire)
+    assert opened is not None
+    summary, info = decode_payload_summary(opened[0]["type"], opened[1])
+    assert info["callsign"] == "LEE-PIXEL" and abs(info["lat"] - 39.56044) < 1e-5 and "LEE-PIXEL" in summary
+
+    # 2. Haversine distance sanity (~111.2 km per degree of latitude)
+    dist = haversine_m(39.0, -119.8, 40.0, -119.8)
+    assert 110_500.0 < dist < 112_000.0, f"unexpected haversine: {dist}"
+
+    # 3. Parrot Repeater + Controlled Drop Injection + Selective CLIP_NACK Repair
+    parrot = ParrotRepeater("open-mesh", parrot_sender_id=0x5041, drop_rate=0.5, seed=7)
+    for i in range(6):
+        f_pl = struct.pack(">BHB", ps.CODEC_OPUS_8K, i, 0) + bytes([0x58, i, 0x00])
+        assert parrot.on_packet(ps.seal_packet("open-mesh", ps.TYPE_CLIP_FRAME, 101, 0xCAFE, 77, f_pl, 100 + i)) == []
+    end_pl = struct.pack(">BHH", ps.CODEC_OPUS_8K, 6, 360)
+    echo_pkts = parrot.on_packet(ps.seal_packet("open-mesh", ps.TYPE_CLIP_END, 101, 0xCAFE, 77, end_pl, 199))
+    # Expect frame 0 + subset of frames 1..5 + 2x CLIP_END
+    received_indices = set()
+    echo_clip_id = None
+    for ep in echo_pkts:
+        op = ps.open_packet("open-mesh", ep)
+        assert op is not None
+        h, p = op
+        echo_clip_id = h["clip_id"]
+        if h["type"] == ps.TYPE_CLIP_FRAME:
+            _, idx, _ = struct.unpack(">BHB", p[:4])
+            received_indices.add(idx)
+    assert 0 in received_indices and len(received_indices) < 6, f"expected drops, got {received_indices}"
+    missing = sorted(set(range(6)) - received_indices)
+    mask = 0
+    for m in missing:
+        mask |= 1 << m
+    nack_pl = struct.pack(">HHH", 0x5041, 0, mask)
+    repairs = parrot.on_packet(ps.seal_packet("open-mesh", ps.TYPE_CLIP_NACK, 101, 0xCAFE, echo_clip_id, nack_pl, 250))
+    repaired_indices = set()
+    for rp in repairs:
+        op = ps.open_packet("open-mesh", rp)
+        assert op is not None and op[0]["type"] == ps.TYPE_CLIP_FRAME
+        _, idx, flags = struct.unpack(">BHB", op[1][:4])
+        assert (flags & 0x01) == 1
+        repaired_indices.add(idx)
+    assert repaired_indices == set(missing), f"repair mismatch: {repaired_indices} vs {missing}"
+
+    print(
+        f"T1000E_BENCH_SELF_TEST PASS (YRX/YTX + AES-256-GCM + Haversine {dist:.0f}m + Parrot drop/NACK repair +{len(repairs)}fr)"
+    )
+    return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Yodel T1000-E PC Bench Rig (Sniffer / Parrot / Range CSV)")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    sub.add_parser("self-test", help="Run deterministic hardware-free self-test")
+
+    for name in ("sniff", "parrot", "range-csv"):
+        p = sub.add_parser(name)
+        p.add_argument("--serial", default=None, help="T1000-E USB-CDC device (e.g. /dev/ttyACM0)")
+        p.add_argument("--baud", type=int, default=115200)
+        p.add_argument("--udp-host", default="127.0.0.1")
+        p.add_argument("--udp-port", type=int, default=ps.UDP_PORT)
+        p.add_argument("--passphrase", default="open-mesh")
+        if name == "parrot":
+            p.add_argument("--delay-ms", type=int, default=650, help="Delay before echoing clip back")
+            p.add_argument("--drop-rate", type=float, default=0.0, help="Intentional drop rate 0.0..0.85 for NACK stress tests")
+        if name == "range-csv":
+            p.add_argument("--base-lat", type=float, required=True)
+            p.add_argument("--base-lon", type=float, required=True)
+            p.add_argument("--out", default="yodel_range_log.csv")
+
+    args = ap.parse_args()
+    if args.cmd == "self-test":
+        return run_self_test()
+
+    tr = BenchTransport(args.serial, args.baud, args.udp_port, args.udp_host)
+    parrot = ParrotRepeater(args.passphrase, drop_rate=getattr(args, "drop_rate", 0.0)) if args.cmd == "parrot" else None
+    csv_file = None
+    csv_writer = None
+    if args.cmd == "range-csv":
+        is_new = not os.path.exists(args.out)
+        csv_file = open(args.out, "a", newline="", encoding="utf-8")
+        csv_writer = csv.writer(csv_file)
+        if is_new:
+            csv_writer.writerow(["utc_iso", "rssi_dbm", "snr_db", "pkt_type", "room_id", "sender_id", "hops", "callsign", "lat", "lon", "alt_m", "dist_m"])
+
+    print(f"[t1000e-bench] mode={args.cmd} transport={'serial:' + args.serial if args.serial else f'udp:{args.udp_port}'}")
+    try:
+        while True:
+            item = tr.recv()
+            if item is None:
+                continue
+            rssi, snr, wire = item
+            opened = ps.open_packet(args.passphrase, wire)
+            ts = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            if not opened:
+                print(f"{ts}  RSSI={rssi}dBm SNR={snr:+.1f}dB  [UNDECRYPTABLE {len(wire)}B]")
+                continue
+            hdr, pt = opened
+            tname = PKT_TYPE_NAMES.get(hdr["type"], f"TYPE_{hdr['type']}")
+            summary, info = decode_payload_summary(hdr["type"], pt)
+            print(
+                f"{ts}  RSSI={rssi}dBm SNR={snr:+.1f}dB  {tname:<15} room={hdr['room_id']} "
+                f"sender=0x{hdr['sender_id']:04X} hop={hdr['hop_count']}/{hdr['max_hops']}  {summary}"
+            )
+            if csv_writer is not None:
+                dist = ""
+                if "lat" in info and "lon" in info:
+                    dist = f"{haversine_m(args.base_lat, args.base_lon, info['lat'], info['lon']):.1f}"
+                csv_writer.writerow([
+                    ts, rssi, f"{snr:.2f}", tname, hdr["room_id"], f"0x{hdr['sender_id']:04X}",
+                    hdr["hop_count"], info.get("callsign", ""), info.get("lat", ""), info.get("lon", ""),
+                    info.get("alt_m", ""), dist,
+                ])
+                csv_file.flush()
+            if parrot is not None:
+                replies = parrot.on_packet(wire)
+                if replies:
+                    if hdr["type"] == ps.TYPE_CLIP_END and args.delay_ms > 0:
+                        time.sleep(args.delay_ms / 1000.0)
+                    for rw in replies:
+                        tr.send(rw)
+                        time.sleep(0.055)
+                    print(f"  ↳ PARROT TX {len(replies)} packet(s) (drop_rate={args.drop_rate:.0%})")
+    except KeyboardInterrupt:
+        return 0
+    finally:
+        tr.close()
+        if csv_file is not None:
+            csv_file.close()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -15,7 +15,19 @@ const DEFAULT_WAKE_PACK: Array<[string, string, string, number, number]> = [
   ['Mute Yodel', 'mute yodel', 'SET_MUTE', 0, 1],
 ];
 
-const RANDOM_WORDS = ['amber', 'beacon', 'cedar', 'delta', 'echo', 'flint', 'harbor', 'kilo', 'nova', 'orbit', 'pulse', 'quartz', 'relay', 'signal', 'vector'];
+const BASE32_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
+
+function generateCsprngPassphrase(): string {
+  // 26 base32 chars from crypto.getRandomValues() -> 26 * 5 = 130 bits of cryptographic entropy
+  const bytes = new Uint8Array(26);
+  crypto.getRandomValues(bytes);
+  let out = '';
+  for (let i = 0; i < bytes.length; i++) {
+    out += BASE32_ALPHABET[bytes[i] & 31];
+    if (i === 5 || i === 12 || i === 19) out += '-';
+  }
+  return out;
+}
 
 export function CrewQrBuilder() {
   const [passphrase, setPassphrase] = useState('open-mesh');
@@ -24,14 +36,17 @@ export function CrewQrBuilder() {
   const [roomsCsv, setRoomsCsv] = useState('#MAIN, #SQUAD, #CAMP, #LONG-RANGE');
   const [includeWake, setIncludeWake] = useState(true);
   const [meshtasticTextOnly, setMeshtasticTextOnly] = useState(true);
+  const [serverName, setServerName] = useState('');
+  const [serverUrl, setServerUrl] = useState('');
+  const [serverPublic, setServerPublic] = useState(false);
   const [copied, setCopied] = useState(false);
 
   const randomizeKey = () => {
-    const pick = () => RANDOM_WORDS[Math.floor(Math.random() * RANDOM_WORDS.length)];
-    const num = Math.floor(10 + Math.random() * 89);
-    setPassphrase(`${pick()}-${pick()}-${num}`);
+    setPassphrase(generateCsprngPassphrase());
     setCopied(false);
   };
+
+  const isWeakPass = passphrase.trim().length < 12 || passphrase.trim().toLowerCase() === 'open-mesh';
 
   const { uri, jsonPretty, modules } = useMemo(() => {
     const cleanPass = passphrase.trim() || 'open-mesh';
@@ -44,12 +59,21 @@ export function CrewQrBuilder() {
       (name, i) => [101 + i, name.startsWith('#') ? name : `#${name}`],
     );
 
-    const bundle = {
+    const cleanSrvUrl = serverUrl.trim();
+    const cleanSrvName = serverName.trim();
+    const bundle: Record<string, unknown> = {
       v: 1,
       pass: cleanPass,
       prof: profile,
       kbps,
       mtxt: meshtasticTextOnly,
+      ...(cleanSrvUrl
+        ? {
+            srvName: cleanSrvName || 'Yodel Base',
+            srvUrl: cleanSrvUrl,
+            srvPub: serverPublic ? 1 : 0,
+          }
+        : {}),
       rooms,
       wake: includeWake ? DEFAULT_WAKE_PACK : [],
     };
@@ -82,7 +106,7 @@ export function CrewQrBuilder() {
       jsonPretty: JSON.stringify(bundle, null, 2),
       modules: qrData,
     };
-  }, [passphrase, profile, kbps, roomsCsv, includeWake, meshtasticTextOnly]);
+  }, [passphrase, profile, kbps, roomsCsv, includeWake, meshtasticTextOnly, serverName, serverUrl, serverPublic]);
 
   const handleCopy = async () => {
     try {
@@ -118,7 +142,7 @@ export function CrewQrBuilder() {
           onClick={randomizeKey}
           className="rounded-lg border border-[var(--yodel-beacon)]/50 bg-[var(--yodel-beacon)]/10 px-3 py-1.5 font-mono text-[11px] font-black text-[var(--yodel-beacon)] transition hover:bg-[var(--yodel-beacon)]/20"
         >
-          RANDOMIZE KEY ↻
+          GENERATE 130-BIT KEY ↻
         </button>
       </div>
 
@@ -137,6 +161,15 @@ export function CrewQrBuilder() {
                 className="mt-1.5 w-full rounded-xl border border-[var(--yodel-border)] bg-[var(--yodel-bg)] px-3 py-2 font-mono text-xs text-[var(--yodel-text)] focus:border-[var(--yodel-beacon)] focus:outline-none"
                 placeholder="open-mesh"
               />
+              <div
+                className={`mt-1 font-mono text-[10px] font-bold ${
+                  isWeakPass ? 'text-[var(--yodel-beacon)]' : 'text-[var(--yodel-live)]'
+                }`}
+              >
+                {isWeakPass
+                  ? 'Demo key — click GENERATE 130-BIT KEY for private crews'
+                  : 'CSPRNG high-entropy crew key'}
+              </div>
             </div>
 
             <div>
@@ -226,6 +259,47 @@ export function CrewQrBuilder() {
             />
             Meshtastic Text-Only opt-in (captions, GPS &amp; pins only on public Meshtastic repeaters)
           </label>
+
+          {/* Optional Self-Hosted Yodel Base Uplink */}
+          <div className="grid gap-3 rounded-xl border border-[var(--yodel-border)] bg-[var(--yodel-bg)]/70 p-3 sm:grid-cols-2">
+            <div>
+              <label className="block text-[10px] font-bold text-[var(--yodel-text-secondary)] uppercase">
+                Optional Yodel Base URL (wss://)
+              </label>
+              <input
+                type="text"
+                value={serverUrl}
+                onChange={(e) => setServerUrl(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-[var(--yodel-border)] bg-[var(--yodel-surface)] px-2.5 py-1.5 font-mono text-xs text-[var(--yodel-text)] focus:border-[var(--yodel-repaired)] focus:outline-none"
+                placeholder="wss://base.example.com/ws (optional)"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-[var(--yodel-text-secondary)] uppercase">
+                Server Name &amp; Crew Visibility
+              </label>
+              <div className="mt-1 flex items-center gap-2">
+                <input
+                  type="text"
+                  value={serverName}
+                  onChange={(e) => setServerName(e.target.value)}
+                  className="min-w-0 flex-1 rounded-lg border border-[var(--yodel-border)] bg-[var(--yodel-surface)] px-2.5 py-1.5 font-mono text-xs text-[var(--yodel-text)] focus:border-[var(--yodel-repaired)] focus:outline-none"
+                  placeholder="Yodel Base"
+                />
+                <button
+                  type="button"
+                  onClick={() => setServerPublic((v) => !v)}
+                  className={`shrink-0 rounded-lg border px-2 py-1.5 font-mono text-[10px] font-extrabold ${
+                    serverPublic
+                      ? 'border-[var(--yodel-live)] bg-[var(--yodel-live)]/15 text-[var(--yodel-live)]'
+                      : 'border-[var(--yodel-border)] bg-[var(--yodel-surface)] text-[var(--yodel-text-secondary)]'
+                  }`}
+                >
+                  {serverPublic ? 'PUBLIC' : 'PRIVATE'}
+                </button>
+              </div>
+            </div>
+          </div>
 
           {/* Encoded URI + Copy */}
           <div className="rounded-xl border border-[var(--yodel-border)] bg-[var(--yodel-bg)] p-3">

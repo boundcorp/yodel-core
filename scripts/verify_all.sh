@@ -89,8 +89,9 @@ g++ -std=c++17 -Wall -Wextra -Werror -O2 \
 /tmp/yodel_test_relay_core
 rm -f /tmp/yodel_test_relay_core
 
-step "5/5 Python Protocol Crypto Interop Check"
-python3 -m py_compile "$ROOT_DIR/scripts/peer_sim.py"
+step "5/5 Python Protocol Crypto & T1000-E Bench Rig Check"
+python3 -m py_compile "$ROOT_DIR/scripts/peer_sim.py" "$ROOT_DIR/scripts/t1000e_bench.py"
+python3 "$ROOT_DIR/scripts/t1000e_bench.py" self-test
 python3 - "$ROOT_DIR/scripts" <<'PY'
 import sys
 sys.path.insert(0, sys.argv[1])
