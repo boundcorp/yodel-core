@@ -12,7 +12,7 @@ COPY static /app/static
 
 ENV YODEL_HOST=0.0.0.0
 ENV YODEL_PORT=8787
-ENV YODEL_STT_MODEL=tiny.en
+ENV YODEL_STT_MODEL=small.en
 ENV YODEL_STT_CACHE=/data/stt-models
 EXPOSE 8787
 

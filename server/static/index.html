@@ -358,7 +358,25 @@
     .msg-quote {
       padding: 8px 11px; border-radius: 10px;
       background: var(--surface); border: 1px solid var(--border);
-      font-size: 14px; line-height: 1.4; color: var(--text);
+      font-size: 14px; line-height: 1.45; color: var(--text);
+    }
+    .msg-quote.unclear { color: var(--muted); font-style: italic; font-size: 12px; }
+    .w-unsure {
+      color: #f59e0b;
+      border-bottom: 1px dashed rgba(245, 158, 11, 0.75);
+      background: rgba(245, 158, 11, 0.10);
+      padding: 0 3px; border-radius: 4px;
+      cursor: help;
+    }
+    .conf-pill {
+      display: inline-block; margin-left: 8px;
+      font-family: ui-monospace, monospace; font-size: 10px; font-weight: 800;
+      padding: 1px 6px; border-radius: 999px;
+      border: 1px solid var(--live); color: var(--live); background: var(--live-soft);
+      vertical-align: middle;
+    }
+    .conf-pill.low {
+      border-color: #f59e0b; color: #f59e0b; background: rgba(245, 158, 11, 0.12);
     }
     .msg-sub { font-family: ui-monospace, monospace; font-size: 11px; color: var(--muted); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
     .replay-btn {
@@ -1006,17 +1024,68 @@ function addFeedCard({ who, badge, badgeClass = '', roomId = activeRoomId, out =
   return div;
 }
 
-function attachQuoteToCard(card, text, sourceTag = '') {
+function attachQuoteToCard(card, msg) {
   if (!card) return;
+  const subSpan = card.querySelector('.msg-sub span');
+  if (subSpan) subSpan.textContent = subSpan.textContent.replace(/\s*·\s*transcribing…/i, '');
+
   let q = card.querySelector('.msg-quote');
   if (!q) {
     q = document.createElement('div');
     q.className = 'msg-quote';
     card.insertBefore(q, card.querySelector('.msg-sub'));
   }
-  q.textContent = `“${text}”` + (sourceTag ? `  · ${sourceTag}` : '');
-  const subSpan = card.querySelector('.msg-sub span');
-  if (subSpan) subSpan.textContent = subSpan.textContent.replace(/\s*·\s*transcribing…/i, '');
+  q.innerHTML = '';
+
+  if (msg.unclear) {
+    q.classList.add('unclear');
+    q.textContent = `Unclear audio (${msg.confidence ?? 0}% confidence) — tap ▶ REPLAY to listen`;
+    return;
+  }
+
+  q.classList.remove('unclear');
+  const openQ = document.createTextNode('“');
+  q.appendChild(openQ);
+
+  if (Array.isArray(msg.words) && msg.words.length) {
+    msg.words.forEach((item, idx) => {
+      if (idx > 0) q.appendChild(document.createTextNode(' '));
+      const p = Number(item.p ?? 1);
+      if (p < 0.60) {
+        const sp = document.createElement('span');
+        sp.className = 'w-unsure';
+        sp.title = `Uncertain word (${Math.round(p * 100)}% confidence)`;
+        sp.textContent = item.w;
+        q.appendChild(sp);
+      } else {
+        q.appendChild(document.createTextNode(item.w));
+      }
+    });
+  } else {
+    // Parse inline [word?] markers when received over compact LoRa/WS packet
+    const parts = String(msg.text || '').split(/(\[[^\]]+\?\])/g);
+    for (const part of parts) {
+      if (part.startsWith('[') && part.endsWith('?]')) {
+        const sp = document.createElement('span');
+        sp.className = 'w-unsure';
+        sp.title = 'Low-confidence word';
+        sp.textContent = part.slice(1, -2);
+        q.appendChild(sp);
+      } else if (part) {
+        q.appendChild(document.createTextNode(part));
+      }
+    }
+  }
+
+  q.appendChild(document.createTextNode('”'));
+
+  if (typeof msg.confidence === 'number') {
+    const pill = document.createElement('span');
+    const isLow = Boolean(msg.lowConfidence) || msg.confidence < 78;
+    pill.className = 'conf-pill' + (isLow ? ' low' : '');
+    pill.textContent = isLow ? `~${msg.confidence}% unsure` : `${msg.confidence}%`;
+    q.appendChild(pill);
+  }
 }
 
 // --- WebSocket ---
@@ -1111,23 +1180,22 @@ function connectWs() {
       });
       clipCards.set(key, card);
     } else if (msg.kind === 'transcript') {
-      const tKey = `${msg.senderId}:${msg.clipId}:${msg.text}`;
+      const tKey = `${msg.senderId}:${msg.clipId}:${msg.text || 'unclear'}`;
       if (seenTranscripts.has(tKey)) return;
       seenTranscripts.add(tKey);
       const cKey = `${msg.senderId}:${msg.clipId}`;
       const existing = clipCards.get(cKey);
-      const srcTag = msg.source === 'base-stt' ? 'STT' : '';
       if (existing) {
-        attachQuoteToCard(existing, msg.text, srcTag);
-      } else {
-        addFeedCard({
+        attachQuoteToCard(existing, msg);
+      } else if (!msg.unclear && msg.text) {
+        const card = addFeedCard({
           who: msg.isSelf ? 'YOU' : msg.callsign,
           badge: `${roomName(msg.roomId)} · TEXT`,
           roomId: msg.roomId,
           out: Boolean(msg.isSelf),
           accentColor: riderColor(msg.senderId),
-          quote: `“${msg.text}”`,
         });
+        attachQuoteToCard(card, msg);
       }
     } else if (msg.kind === 'pin') {
       addPinToMap(msg.callsign, msg.label, msg.lat, msg.lon, false);

@@ -153,10 +153,10 @@ OPUS = NativeLibOpus()
 
 
 class LocalSttEngine:
-    """Offline CPU speech-to-text (faster-whisper int8) for Yodel Base transcripts."""
+    """Offline CPU speech-to-text (faster-whisper int8) with normalization, hallucination filtering, and word-level confidence."""
 
     def __init__(self) -> None:
-        self.model_name = os.environ.get("YODEL_STT_MODEL", "tiny.en")
+        self.model_name = os.environ.get("YODEL_STT_MODEL", "small.en")
         self.cache_dir = os.environ.get("YODEL_STT_CACHE", "/data/stt-models")
         self._model = None
         self._lock = threading.Lock()
@@ -178,6 +178,7 @@ class LocalSttEngine:
                     self.model_name,
                     device="cpu",
                     compute_type="int8",
+                    cpu_threads=min(6, os.cpu_count() or 4),
                     download_root=self.cache_dir,
                 )
                 self.status = f"ready:{self.model_name}"
@@ -186,37 +187,99 @@ class LocalSttEngine:
                 print(f"[yodel-base] STT load failed: {e}", flush=True)
             return self._model
 
-    def transcribe_pcm48k(self, pcm_bytes: bytes) -> str:
+    def transcribe_pcm48k(self, pcm_bytes: bytes) -> Optional[dict]:
         if len(pcm_bytes) < 2880 * 2 * 3:
-            return ""
+            return None
         model = self._ensure_loaded()
         if model is None:
-            return ""
+            return None
         try:
             samples = np.frombuffer(pcm_bytes, dtype=np.int16)
             trim = (len(samples) // 3) * 3
             if trim < 4800:
-                return ""
+                return None
             audio_16k = samples[:trim].reshape(-1, 3).mean(axis=1).astype(np.float32) / 32768.0
+            audio_16k -= float(np.mean(audio_16k))
             peak = float(np.max(np.abs(audio_16k)))
-            if peak < 0.012:
-                return ""
+            rms = float(np.sqrt(np.mean(audio_16k * audio_16k)))
+            if peak < 0.015 or rms < 0.003:
+                return None
+            # Gentle peak normalization for arm's-length phone recordings (capped at 10x gain)
+            gain = min(10.0, 0.72 / peak)
+            if gain > 1.05:
+                audio_16k = np.clip(audio_16k * gain, -1.0, 1.0)
+
             with self._lock:
                 segments, _ = model.transcribe(
                     audio_16k,
                     language="en",
-                    beam_size=1,
+                    beam_size=3,
                     vad_filter=True,
-                    without_timestamps=True,
+                    word_timestamps=True,
+                    condition_on_previous_text=False,
+                    no_speech_threshold=0.55,
+                    log_prob_threshold=-1.05,
+                    compression_ratio_threshold=2.2,
                 )
-                text = " ".join(seg.text.strip() for seg in segments if seg.text.strip()).strip()
-            low = text.lower().strip(".!?, ")
-            if low in ("", "thank you", "thanks for watching", "you", "bye", "mbc", "uh", "um"):
-                return ""
-            return text[:160]
+                seg_list = list(segments)
+
+            words_out = []
+            raw_parts = []
+            wire_parts = []
+            for seg in seg_list:
+                if getattr(seg, "no_speech_prob", 0.0) > 0.58:
+                    continue
+                if getattr(seg, "compression_ratio", 1.0) > 2.3:
+                    continue
+                if getattr(seg, "avg_logprob", 0.0) < -1.05:
+                    continue
+                seg_words = getattr(seg, "words", None) or []
+                if seg_words:
+                    for w in seg_words:
+                        tok = (w.word or "").strip()
+                        if not tok:
+                            continue
+                        prob = float(max(0.0, min(1.0, getattr(w, "probability", 0.8))))
+                        words_out.append({"w": tok, "p": round(prob, 2)})
+                        raw_parts.append(tok)
+                        if prob < 0.60:
+                            wire_parts.append(f"[{tok}?]")
+                        else:
+                            wire_parts.append(tok)
+                else:
+                    t = seg.text.strip()
+                    if t:
+                        p = float(max(0.0, min(1.0, np.exp(getattr(seg, "avg_logprob", -0.3)))))
+                        for tok in t.split():
+                            words_out.append({"w": tok, "p": round(p, 2)})
+                            raw_parts.append(tok)
+                            wire_parts.append(f"[{tok}?]" if p < 0.60 else tok)
+
+            clean_text = " ".join(raw_parts).strip()
+            low = clean_text.lower().strip(".!?, ")
+            if low in ("", "thank you", "thanks for watching", "you", "bye", "mbc", "uh", "um", "hmm", "okay", "yeah"):
+                if len(words_out) <= 2 and (not words_out or sum(x["p"] for x in words_out) / len(words_out) < 0.72):
+                    return {"unclear": True, "confidence": 0, "text": "", "wireText": "", "words": []}
+            if not words_out:
+                return {"unclear": True, "confidence": 0, "text": "", "wireText": "", "words": []}
+
+            avg_prob = sum(x["p"] for x in words_out) / len(words_out)
+            conf_pct = int(round(avg_prob * 100))
+            if conf_pct < 45:
+                return {"unclear": True, "confidence": conf_pct, "text": "", "wireText": "", "words": []}
+
+            wire_text = " ".join(wire_parts).strip()[:160]
+            return {
+                "unclear": False,
+                "confidence": conf_pct,
+                "lowConfidence": conf_pct < 78,
+                "text": clean_text[:160],
+                "wireText": wire_text,
+                "words": words_out[:48],
+            }
         except Exception as e:
             print(f"[yodel-base] STT transcribe error: {e}", flush=True)
-            return ""
+            return None
 
 
 STT = LocalSttEngine()
@@ -522,12 +585,27 @@ async def maybe_fallback_stt_for_rx_clip(sess: ConsoleSession, ckey: Tuple[int, 
         if not chunks:
             return
         pcm_all = b"".join(chunks)
-        text = await asyncio.to_thread(STT.transcribe_pcm48k, pcm_all)
-        if not text or ckey in sess.transcribed_clips:
+        res = await asyncio.to_thread(STT.transcribe_pcm48k, pcm_all)
+        if not res or ckey in sess.transcribed_clips:
             return
         sess.transcribed_clips.add(ckey)
         room_id, orig_sender_id, clip_id = ckey
-        raw_t = text.encode("utf-8")[:160]
+        if res.get("unclear"):
+            if not sess.ws.closed:
+                await sess.ws.send_json({
+                    "kind": "transcript",
+                    "senderId": orig_sender_id,
+                    "callsign": callsign,
+                    "roomId": room_id,
+                    "clipId": clip_id,
+                    "unclear": True,
+                    "confidence": res.get("confidence", 0),
+                    "text": "",
+                    "source": "base-stt",
+                })
+            return
+        wire_text = res["wireText"]
+        raw_t = wire_text.encode("utf-8")[:160]
         pl = struct.pack(">B", len(raw_t)) + raw_t
         for _ in range(2):
             sess.nonce_counter += 1
@@ -540,7 +618,11 @@ async def maybe_fallback_stt_for_rx_clip(sess: ConsoleSession, ckey: Tuple[int, 
                 "callsign": callsign,
                 "roomId": room_id,
                 "clipId": clip_id,
-                "text": text,
+                "text": res["text"],
+                "wireText": wire_text,
+                "confidence": res["confidence"],
+                "lowConfidence": res["lowConfidence"],
+                "words": res["words"],
                 "source": "base-stt",
             })
     except Exception as e:
@@ -551,10 +633,26 @@ async def transcribe_and_broadcast_tx(sess: ConsoleSession, room_id: int, clip_i
     """Run offline Yodel Base STT on a browser console TX clip and broadcast CLIP_TRANSCRIPT."""
     try:
         pcm_all = b"".join(pcm_chunks)
-        text = await asyncio.to_thread(STT.transcribe_pcm48k, pcm_all)
-        if not text:
+        res = await asyncio.to_thread(STT.transcribe_pcm48k, pcm_all)
+        if not res:
             return
-        raw_t = text.encode("utf-8")[:160]
+        if res.get("unclear"):
+            if not sess.ws.closed:
+                await sess.ws.send_json({
+                    "kind": "transcript",
+                    "senderId": sess.sender_id,
+                    "callsign": sess.callsign,
+                    "roomId": room_id,
+                    "clipId": clip_id,
+                    "unclear": True,
+                    "confidence": res.get("confidence", 0),
+                    "text": "",
+                    "isSelf": True,
+                    "source": "base-stt",
+                })
+            return
+        wire_text = res["wireText"]
+        raw_t = wire_text.encode("utf-8")[:160]
         pl = struct.pack(">B", len(raw_t)) + raw_t
         for _ in range(2):
             sess.nonce_counter += 1
@@ -567,7 +665,11 @@ async def transcribe_and_broadcast_tx(sess: ConsoleSession, room_id: int, clip_i
                 "callsign": sess.callsign,
                 "roomId": room_id,
                 "clipId": clip_id,
-                "text": text,
+                "text": res["text"],
+                "wireText": wire_text,
+                "confidence": res["confidence"],
+                "lowConfidence": res["lowConfidence"],
+                "words": res["words"],
                 "isSelf": True,
                 "source": "base-stt",
             })
