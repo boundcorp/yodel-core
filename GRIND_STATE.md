@@ -3,7 +3,7 @@
 > Durable working memory for hourly self-managed development, verification, and iteration across `yodel-chat/yodel-core` (public open-source core) and `boundcorp/yodel` (private mobile Play Store/App Store + SaaS cloud). Updated at the end of every verified tick.
 
 ## Current Health Snapshot
-- **Active Autonomous Grind Watch:** Watch #3 (`task-3987`, hourly `0 * * * *`, Ticks 19–24 remaining of 24h window; Ticks 1–18 complete — **Cold/Warm `yodel://crew/v1` Expo Router Deep-Link Intercept (`+native-intent.tsx` + `+not-found.tsx` + `crewInviteLink.ts`)** shipped & live-verified on headless `MeditatePixel` + **45/45** Android JUnit + **15/15** mobile TS + **13/13** Django + **25/25** C++17 firmware tests!)
+- **Active Autonomous Grind Watch:** Watch #3 (`task-3987`, hourly `0 * * * *`, Ticks 20–24 remaining of 24h window; Ticks 1–19 complete — **14/14 Modernized Headless Android E2E Regression Suite (`scripts/ux_tour.py`) + Settings Power-Glyph Fix + CI Brand Lint Fix** shipped & verified + **45/45** Android JUnit + **15/15** mobile TS + **13/13** Django + **25/25** C++17 firmware tests!)
 - **Repos:**
   - `yodel-chat/yodel-core` (PUBLIC, GitHub Pages live at `https://yodel-chat.github.io/yodel-core/`): Phase 0A (T1000-E hardware bring-up: **15/15** C++17 host tests + both ARM `tracker_t1000e` S140 v7.3.0 `.uf2` images at `base=0x27000`) + Phase 0B (Pebble SDK 3/4 `messageKeys` array `10000..10005`, `wscript`, `APP_MSG_BUSY` `CMD_PTT_UP` retry queue, deduped `"RX:"`/`"PIN:"` vibes, `TUPLE_CSTRING`/`INT` checks, `PBL_ROUND` layout, UTF-8 safe copy — rect & round C11 sims PASS) + 3-slide interactive Hero topology slider live!
   - `boundcorp/yodel` (PRIVATE): `mobile/` Expo React Native + Kotlin/C++/Swift app + deferred SaaS Django backend (`21/21` Android JUnit incl. Pebble multi-byte UTF-8 truncation <=256 B budget, `12/12` emulator UX tour).
@@ -72,6 +72,10 @@
 
 ## Visual UX Critique Log
 *(Every UI tick inspects captured screenshots via multimodal vision and logs real layout/contrast/ergonomics issues here to fix in the next tick.)*
+
+- **2026-12-29 (Watch #3 Tick 19 Visual Check — Modernized 14/14 `scripts/ux_tour.py` Regression Run):**
+  - `ux_tour_tick19/03_settings_debug.png`: Caught & fixed a missing-glyph tofu box (`⏻`) on Android Roboto inside the `DISCONNECT & CLOSE YODEL` button in `settings.tsx`; verified collapsible `Developer & Debug Pane` live telemetry box renders crisply with `android layout --no-idle`.
+  - `ux_tour_tick19/04_wake_trainer.png`, `05_wake_words.png`, `12_crew_map_tiles.png`, `13_crew_map_radar.png`, `14_radio_hub_roster.png`: Verified **14/14** E2E checks across cold/warm `yodel://crew/v1` deep links, 5s `CONNECTED` anti-blink stability, `▶ LIVE`/`⏸ PAUSED` toggle, per-card `🎙 TRAIN` pre-filled modal, `MAP | RADAR` + Esri ArcGIS tiles + `⬇ CACHE 5km`, simultaneous 2-peer `CLIP_NACK` repair (`AUDREY` + `MARCO`), and `Nearby Crew Roster`.
 
 - **2026-12-29 (Watch #3 Tick 18 Visual Check — Cold/Warm `yodel://crew/v1` Deep-Link Fix):**
   - `tick18_deeplink/01_cold_crew_invite_modal.png`, `02_after_cancel_home.png`, `03_malformed_invite_modal.png`: Verified cold-start `yodel://crew/v1?p=...` lands cleanly on the Home Voice Feed with the **CREW INVITE LINK** confirmation modal centered over dimmed Home (zero Expo Router `Unmatched Route` flash!), displaying Server/Privacy, Off-Grid/Uplink, Masked Key + Entropy, Channels + Wake rules, and RF profile (`SF10 · 8 kbps Opus · Meshtastic text-only`); Cancel cleanly returns to `CONNECTED · READY` Home; malformed `yodel://crew/v1?p=broken` renders the crisp **INVALID CREW LINK** recovery modal. Caught & fixed singular `"1 wake rule"` pluralization during visual review.
