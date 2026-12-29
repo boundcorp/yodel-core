@@ -36,6 +36,14 @@
 ---
 
 ## ✅ Resolved Decisions
+- **2026-12-28 (Auth & Identity v3 Architecture — Full 7-Branch `/grill-me`, Spec: `docs/auth-and-identity.md`):**
+  - **Q1 (Root Anchor):** Keypair-first (`userEd25519` in Android Keystore / iOS Secure Enclave) with optional server/handle binding — works 100% off-grid with zero signup.
+  - **Q2 (Multi-Device & Browser):** Dual-mode — Delegated per-device keys (`deviceEd25519` signed by root) + WhatsApp Web–style QR pairing (X25519 crew key transfer, individually revocable, no passwords), plus optional Django password/Passkey on Yodel Base for admin break-glass & browser-only users.
+  - **Q3 (Zero-Knowledge vs. Server STT/Bots):** Blind relay by default on Cloud & Self-Hosted; to enable server STT/WebRTC/AI bots, Crew Owner explicitly invites the Server/Bot key as a visible, revocable Crew Member (`🤖 Yodel Base · STT`).
+  - **Q4 (Crew Keys & Revocation):** MLS-lite epoch-rotated 256-bit `crewKey[epoch]` + Owner-signed Roster (0 extra bytes on 60 ms LoRa `CLIP_FRAME`s; kicks rotate to `epoch + 1` sealed via X25519 to remaining members).
+  - **Q5 (Trust & Anti-Spoofing):** 3-tier trust — Crew-pinned `✓ Verified`, optional server-unique `@handle`, TOFU strangers with key tag (`ALEX#9F2A`), and **`⚠ KEY COLLISION · UNVERIFIED`** alerts on any mismatch.
+  - **Q6 (Onboarding & Recovery):** Zero-signup launch (display name only) + 1-tap Invite Link/QR with explicit confirmation modal + Ed25519 challenge-response server auth; optional 1-tap Passkey/Keychain recovery backup offered later in Settings.
+  - **Q7 (Wire Rollout):** Clean pre-launch cutover to Wire v3 (mandatory `keyEpoch` + Ed25519 signatures on `BEACON`/`CLIP_END`/`MEDIA_END`/`LOCATION_PIN`/`CLIP_TRANSCRIPT`, 0 B added to `CLIP_FRAME`; blind T1000-E relays forward untouched).
 - **2026-12-28 (Multi-Device Cryptographic Identity & Spoof Detection):**
   - **1 User Identity Key (`userEd25519`) + Unique `deviceId` per Device:** Share one Ed25519 user identity key (or signed device cert) across multiple devices (phone, tablet, Home Base) while each device keeps its own unique `deviceId` (`senderId`) so AES-256-GCM nonces never collide.
   - **Root Signing (0 B added to live 60 ms `CLIP_FRAME`s):** Attach 64 B Ed25519 signatures (~0.15 ms verify) on `CLIP_END` (signing frames SHA-256 digest), `MEDIA_END`, `LOCATION_PIN`, `CLIP_TRANSCRIPT`, and `BEACON` (`userPubKey + callsign + deviceId + deviceLabel`).
