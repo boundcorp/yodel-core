@@ -678,3 +678,92 @@ class RfGatewayAndSwarmNackCacheTests(TestCase):
         self.assertEqual(cache.cached_clip_count, 0)
         self.assertEqual(cache.blind_nacks_ignored, 1)
         self.assertEqual(len(replayed), 0)
+
+
+class WsSecurityAndOriginTests(TestCase):
+    def test_topic_validation_strict_hex_bounds(self):
+        from yodel_django.ws_security import is_valid_topic
+
+        self.assertTrue(is_valid_topic("0123456789abcdef"))
+        self.assertTrue(is_valid_topic("a" * 64))
+        self.assertFalse(is_valid_topic("short"))
+        self.assertFalse(is_valid_topic("a" * 65))
+        self.assertFalse(is_valid_topic("0123456789ABCDEf"))  # uppercase rejected
+        self.assertFalse(is_valid_topic("0123456789abcdeg"))  # non-hex rejected
+
+    def test_raw_ws_packet_bounds_and_wire_header_validation(self):
+        from yodel_django.ws_security import MAX_RAW_WS_PACKET_BYTES, is_valid_raw_ws_packet
+
+        # Valid Wire v2 (0x21..0x2A) and Wire v3 (0x31..0x3A) packets within bounds
+        self.assertTrue(is_valid_raw_ws_packet(bytes([0x21]) + b"\x00" * 23))
+        self.assertTrue(is_valid_raw_ws_packet(bytes([0x3A]) + b"\x00" * (MAX_RAW_WS_PACKET_BYTES - 1)))
+
+        # Reject empty, too short, oversized amplification, bad version, and bad type
+        self.assertFalse(is_valid_raw_ws_packet(None))
+        self.assertFalse(is_valid_raw_ws_packet(bytes([0x21]) + b"\x00" * 22))
+        self.assertFalse(is_valid_raw_ws_packet(bytes([0x21]) + b"\x00" * MAX_RAW_WS_PACKET_BYTES))
+        self.assertFalse(is_valid_raw_ws_packet(bytes([0x11]) + b"\x00" * 30))  # v1 rejected
+        self.assertFalse(is_valid_raw_ws_packet(bytes([0x20]) + b"\x00" * 30))  # type 0 rejected
+        self.assertFalse(is_valid_raw_ws_packet(bytes([0x2B]) + b"\x00" * 30))  # type 11 rejected
+
+    def test_console_ws_origin_check_blocks_cswsh_and_allows_same_host_or_trusted(self):
+        from yodel_django.ws_security import is_allowed_console_origin
+
+        # Non-browser client without Origin header -> allowed
+        self.assertTrue(is_allowed_console_origin([(b"host", b"base.yodelchat.com")]))
+        # Same-origin matching Host or X-Forwarded-Host -> allowed
+        self.assertTrue(
+            is_allowed_console_origin([
+                (b"host", b"base.yodelchat.com"),
+                (b"origin", b"https://base.yodelchat.com"),
+            ])
+        )
+        self.assertTrue(
+            is_allowed_console_origin([
+                (b"host", b"127.0.0.1:8787"),
+                (b"x-forwarded-host", b"base.yodelchat.com"),
+                (b"origin", b"https://base.yodelchat.com"),
+            ])
+        )
+        # Explicit CSRF_TRUSTED_ORIGINS match -> allowed
+        self.assertTrue(
+            is_allowed_console_origin(
+                [(b"host", b"internal:8787"), (b"origin", b"https://console.example.com")],
+                trusted_origins=["https://console.example.com"],
+            )
+        )
+        # Cross-site CSWSH attempts -> rejected
+        self.assertFalse(
+            is_allowed_console_origin([
+                (b"host", b"base.yodelchat.com"),
+                (b"origin", b"https://evil.example"),
+            ])
+        )
+        self.assertFalse(
+            is_allowed_console_origin([
+                (b"host", b"base.yodelchat.com"),
+                (b"origin", b"https://base.yodelchat.com.evil.example"),
+            ])
+        )
+        self.assertFalse(
+            is_allowed_console_origin([
+                (b"host", b"base.yodelchat.com"),
+                (b"origin", b"null"),
+            ])
+        )
+
+    def test_console_json_and_photo_base64_pre_decode_caps(self):
+        from yodel_django.ws_security import (
+            MAX_PHOTO_BASE64_CHARS,
+            safe_decode_photo_base64,
+            safe_parse_console_json,
+        )
+
+        self.assertEqual(safe_parse_console_json('{"action":"beacon"}'), {"action": "beacon"})
+        self.assertIsNone(safe_parse_console_json("{broken json"))
+        self.assertIsNone(safe_parse_console_json('["array-not-object"]'))
+
+        valid_b64 = base64.b64encode(b"yodel-img-bytes").decode("ascii")
+        self.assertEqual(safe_decode_photo_base64(valid_b64), b"yodel-img-bytes")
+        self.assertIsNone(safe_decode_photo_base64("!!!not-base64!!!"))
+        self.assertIsNone(safe_decode_photo_base64("A" * (MAX_PHOTO_BASE64_CHARS + 4)))

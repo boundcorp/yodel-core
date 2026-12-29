@@ -43,6 +43,13 @@ from yodel_django.config_loader import sync_toml_to_db
 from yodel_django.models import Crew, ServerConfig
 from yodel_django.rf_gateway import RF_GATEWAY, SWARM_NACK_CACHE
 from yodel_django.views import _get_bot_identity
+from yodel_django.ws_security import (
+    is_allowed_console_origin,
+    is_valid_raw_ws_packet,
+    is_valid_topic,
+    safe_decode_photo_base64,
+    safe_parse_console_json,
+)
 
 # Ensure DB schema + yodel-base.toml config reconciliation run cleanly at boot
 call_command("migrate", verbosity=0)
@@ -149,7 +156,7 @@ def _get_public_crews_payload() -> list:
 async def _handle_raw_ws(scope, receive, send):
     qs = urllib.parse.parse_qs(scope.get("query_string", b"").decode("utf-8"))
     topic = (qs.get("topic", [""])[0] or "").strip().lower()
-    if len(topic) < 16 or len(topic) > 64 or not all(c in "0123456789abcdef" for c in topic):
+    if not is_valid_topic(topic):
         await send({"type": "websocket.close", "code": 4400})
         return
     await send({"type": "websocket.accept"})
@@ -162,7 +169,7 @@ async def _handle_raw_ws(scope, receive, send):
                 break
             if ev["type"] == "websocket.receive":
                 raw = ev.get("bytes")
-                if raw and len(raw) >= 24:
+                if is_valid_raw_ws_packet(raw):
                     await yodel_base.BROKER.broadcast_wire(topic, raw, exclude_raw=adapter)
     finally:
         adapter.closed = True
@@ -220,9 +227,14 @@ def _purge_sender_beacons(topic: str, sender_id: int) -> None:
 
 
 async def _handle_console_ws(scope, receive, send):
+    headers = scope.get("headers", [])
+    if not is_allowed_console_origin(headers, getattr(django_settings, "CSRF_TRUSTED_ORIGINS", ())):
+        print("[yodel-base] /console-ws origin rejected (CSWSH guard)", flush=True)
+        await send({"type": "websocket.close", "code": 4403})
+        return
     cookie_parts = [
         v.decode("latin1")
-        for k, v in scope.get("headers", [])
+        for k, v in headers
         if k.lower() == b"cookie"
     ]
     cookie_header = "; ".join(cookie_parts)
@@ -266,7 +278,10 @@ async def _handle_console_ws(scope, receive, send):
                 continue
 
             if ev.get("text") is not None:
-                data = json.loads(ev["text"])
+                data = safe_parse_console_json(ev["text"])
+                if data is None:
+                    await adapter.send_json({"kind": "error", "error": "Malformed JSON console payload"})
+                    continue
                 act = data.get("action")
                 if act == "configure":
                     yodel_base.BROKER.remove_console(sess.topic, sess)
@@ -275,7 +290,10 @@ async def _handle_console_ws(scope, receive, send):
                         sess.sender_id = req_sid
                     sess.passphrase = str(data.get("passphrase", "open-mesh") or "open-mesh")
                     sess.callsign = str(data.get("callsign", sess.callsign) or "BASE-DESK")[:16]
-                    sess.room_id = int(data.get("roomId", 101))
+                    try:
+                        sess.room_id = max(1, min(65535, int(data.get("roomId", 101))))
+                    except (TypeError, ValueError):
+                        sess.room_id = 101
                     sess.topic = yodel_base.compute_crew_topic_hex(sess.passphrase)
                     yodel_base.BROKER.add_console(sess.topic, sess)
                     await yodel_base.send_console_beacon(sess, data.get("lat"), data.get("lon"), data.get("altM"))
@@ -327,9 +345,16 @@ async def _handle_console_ws(scope, receive, send):
                         wire = yodel_base.seal_packet(sess.passphrase, yodel_base.TYPE_CLIP_TRANSCRIPT, sess.room_id, sess.sender_id, sess.clip_counter, pl, sess.nonce_counter)
                         await yodel_base.BROKER.broadcast_wire(sess.topic, wire, exclude_console=sess)
                 elif act == "pin":
-                    lat = float(data.get("lat", 0.0))
-                    lon = float(data.get("lon", 0.0))
-                    alt_m = int(data.get("altM", 0))
+                    try:
+                        lat = float(data.get("lat", 0.0))
+                        lon = float(data.get("lon", 0.0))
+                        alt_m = int(data.get("altM", 0))
+                    except (TypeError, ValueError):
+                        await adapter.send_json({"kind": "error", "error": "Invalid pin coordinates"})
+                        continue
+                    if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+                        await adapter.send_json({"kind": "error", "error": "Pin coordinates out of range"})
+                        continue
                     label = str(data.get("label", "Rally Point")).strip()[:48] or "Rally Point"
                     raw_l = label.encode("utf-8")[:48]
                     pl = struct.pack(">iihB", int(round(lat * 1e7)), int(round(lon * 1e7)), max(-32000, min(32000, alt_m)), len(raw_l)) + raw_l
@@ -337,12 +362,15 @@ async def _handle_console_ws(scope, receive, send):
                     wire = yodel_base.seal_packet(sess.passphrase, yodel_base.TYPE_LOCATION_PIN, sess.room_id, sess.sender_id, 0, pl, sess.nonce_counter)
                     await yodel_base.BROKER.broadcast_wire(sess.topic, wire, exclude_console=sess)
                 elif act == "photo":
-                    b64 = str(data.get("base64", ""))
-                    raw = base64.b64decode(b64) if b64 else b""
-                    if 0 < len(raw) <= 512 * 1024:
-                        fmt_id = int(data.get("formatId", 1))
-                        width = int(data.get("width", 640))
-                        height = int(data.get("height", 480))
+                    raw = safe_decode_photo_base64(str(data.get("base64", "")))
+                    if raw:
+                        try:
+                            fmt_id = max(1, min(3, int(data.get("formatId", 1))))
+                            width = max(1, min(8192, int(data.get("width", 640))))
+                            height = max(1, min(8192, int(data.get("height", 480))))
+                        except (TypeError, ValueError):
+                            await adapter.send_json({"kind": "error", "error": "Invalid photo metadata"})
+                            continue
                         caption = str(data.get("caption", "")).strip()[:80]
                         sess.clip_counter = (sess.clip_counter + 1) & 0x7FFF or 1
                         clip_id = sess.clip_counter
