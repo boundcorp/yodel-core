@@ -708,7 +708,11 @@ const vuBar = document.getElementById('vuBar');
 const allRoomsChk = document.getElementById('allRoomsChk');
 
 let ws = null;
-let mySenderId = 0;
+let mySenderId = parseInt(localStorage.getItem('yodel_sender_id') || '0', 10);
+if (!mySenderId || mySenderId < 1 || mySenderId > 65534) {
+  mySenderId = Math.floor(Math.random() * 65533) + 1;
+  localStorage.setItem('yodel_sender_id', String(mySenderId));
+}
 let audioCtx = null;
 let micStream = null;
 let micNode = null;
@@ -1069,12 +1073,21 @@ document.querySelectorAll('.tab').forEach(btn => {
 
 // --- Roster ---
 function renderRoster() {
+  const now = Date.now();
+  for (const [sid, p] of Array.from(peers.entries())) {
+    if (now - p.lastSeen > 120000) {
+      peers.delete(sid);
+      if (peerMarkers.has(sid) && map) {
+        map.removeLayer(peerMarkers.get(sid));
+        peerMarkers.delete(sid);
+      }
+    }
+  }
   rosterCount.textContent = `${peers.size} ONLINE`;
   if (peers.size === 0) {
     rosterEl.innerHTML = '<span style="font-family:ui-monospace,monospace;font-size:11px;color:var(--muted)">Waiting for crew beacons…</span>';
     return;
   }
-  const now = Date.now();
   rosterEl.innerHTML = '';
   for (const [sid, p] of peers.entries()) {
     const age = Math.max(0, Math.round((now - p.lastSeen) / 1000));
@@ -1296,6 +1309,7 @@ function connectWs() {
     } else if (msg.kind === 'public_channels') {
       renderPublicDirectory(msg.channels || []);
     } else if (msg.kind === 'beacon') {
+      if (msg.senderId && msg.senderId === mySenderId) return;
       peers.set(msg.senderId ?? msg.callsign, {
         callsign: msg.callsign,
         lat: msg.lat, lon: msg.lon, altM: msg.altM,
@@ -1395,6 +1409,7 @@ function applyConfig() {
   if (!ws || ws.readyState !== 1) return;
   ws.send(JSON.stringify({
     action: 'configure',
+    senderId: mySenderId,
     callsign: cs,
     passphrase: pw,
     roomId: activeRoomId,

@@ -136,18 +136,21 @@ async def _replay_recent_presence(sess: yodel_base.ConsoleSession) -> None:
     q = yodel_base.BROKER.recent_packets.get(sess.topic)
     if not q:
         return
-    cutoff = time.time() - 600.0
+    cutoff_beacon = time.time() - 120.0
+    cutoff_pin = time.time() - 600.0
     latest_beacon_by_sender = {}
     recent_pins = []
     for ts, wire in list(q):
-        if ts < cutoff or len(wire) < 24:
+        if len(wire) < 24:
             continue
         b0 = wire[0]
         ptype = b0 & 0x0F
-        if ptype == yodel_base.TYPE_BEACON:
+        if ptype == yodel_base.TYPE_BEACON and ts >= cutoff_beacon:
             sender_id = (wire[3] << 8) | wire[4]
+            if sender_id == sess.sender_id:
+                continue
             latest_beacon_by_sender[sender_id] = wire
-        elif ptype == yodel_base.TYPE_LOCATION_PIN:
+        elif ptype == yodel_base.TYPE_LOCATION_PIN and ts >= cutoff_pin:
             recent_pins.append(wire)
     for wire in latest_beacon_by_sender.values():
         try:
@@ -159,6 +162,23 @@ async def _replay_recent_presence(sess: yodel_base.ConsoleSession) -> None:
             await yodel_base.deliver_wire_to_console(sess, wire)
         except Exception:
             pass
+
+
+def _purge_sender_beacons(topic: str, sender_id: int) -> None:
+    """Remove cached beacons for a disconnected browser console so reloads don't leave ghosts."""
+    q = yodel_base.BROKER.recent_packets.get(topic)
+    if not q:
+        return
+    kept = [
+        item for item in q
+        if not (
+            len(item[1]) >= 24
+            and (item[1][0] & 0x0F) == yodel_base.TYPE_BEACON
+            and (((item[1][3] << 8) | item[1][4]) == sender_id)
+        )
+    ]
+    q.clear()
+    q.extend(kept)
 
 
 async def _handle_console_ws(scope, receive, send):
@@ -212,6 +232,9 @@ async def _handle_console_ws(scope, receive, send):
                 act = data.get("action")
                 if act == "configure":
                     yodel_base.BROKER.remove_console(sess.topic, sess)
+                    req_sid = data.get("senderId")
+                    if isinstance(req_sid, int) and 1 <= req_sid <= 0xFFFE:
+                        sess.sender_id = req_sid
                     sess.passphrase = str(data.get("passphrase", "open-mesh") or "open-mesh")
                     sess.callsign = str(data.get("callsign", sess.callsign) or "BASE-DESK")[:16]
                     sess.room_id = int(data.get("roomId", 101))
@@ -221,6 +244,7 @@ async def _handle_console_ws(scope, receive, send):
                     await adapter.send_json({
                         "kind": "configured",
                         "serverName": cfg.name if cfg else yodel_base.SERVER_NAME,
+                        "senderId": sess.sender_id,
                         "topic": sess.topic,
                         "callsign": sess.callsign,
                         "roomId": sess.room_id,
@@ -317,6 +341,7 @@ async def _handle_console_ws(scope, receive, send):
     finally:
         adapter.closed = True
         yodel_base.BROKER.remove_console(sess.topic, sess)
+        _purge_sender_beacons(sess.topic, sess.sender_id)
         yodel_base.OPUS.destroy_encoder(sess.encoder)
         yodel_base.OPUS.destroy_decoder(sess.decoder)
 
