@@ -36,6 +36,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.sessions.backends.db import SessionStore
 from django.core.asgi import get_asgi_application
 from django.core.management import call_command
+from django.http import parse_cookie
 
 from yodel_django.config_loader import sync_toml_to_db
 from yodel_django.models import Crew, ServerConfig
@@ -79,12 +80,11 @@ def _authenticate_ws_cookie(cookie_header: str):
     require_auth = cfg.require_browser_auth if cfg else True
     if not cookie_header:
         return None, require_auth, cfg
-    jar = SimpleCookie()
-    jar.load(cookie_header)
-    morsel = jar.get(django_settings.SESSION_COOKIE_NAME)
-    if not morsel:
+    cookies = parse_cookie(cookie_header)
+    session_key = cookies.get(django_settings.SESSION_COOKIE_NAME)
+    if not session_key:
         return None, require_auth, cfg
-    store = SessionStore(session_key=morsel.value)
+    store = SessionStore(session_key=session_key)
     uid = store.get("_auth_user_id")
     if not uid:
         return None, require_auth, cfg
@@ -131,10 +131,47 @@ async def _handle_raw_ws(scope, receive, send):
         yodel_base.BROKER.remove_raw(topic, adapter)
 
 
+async def _replay_recent_presence(sess: yodel_base.ConsoleSession) -> None:
+    """Immediately hydrate a newly connected browser console with recent crew beacons and pins."""
+    q = yodel_base.BROKER.recent_packets.get(sess.topic)
+    if not q:
+        return
+    cutoff = time.time() - 600.0
+    latest_beacon_by_sender = {}
+    recent_pins = []
+    for ts, wire in list(q):
+        if ts < cutoff or len(wire) < 24:
+            continue
+        b0 = wire[0]
+        ptype = b0 & 0x0F
+        if ptype == yodel_base.TYPE_BEACON:
+            sender_id = (wire[3] << 8) | wire[4]
+            latest_beacon_by_sender[sender_id] = wire
+        elif ptype == yodel_base.TYPE_LOCATION_PIN:
+            recent_pins.append(wire)
+    for wire in latest_beacon_by_sender.values():
+        try:
+            await yodel_base.deliver_wire_to_console(sess, wire)
+        except Exception:
+            pass
+    for wire in recent_pins[-12:]:
+        try:
+            await yodel_base.deliver_wire_to_console(sess, wire)
+        except Exception:
+            pass
+
+
 async def _handle_console_ws(scope, receive, send):
-    headers = {k.lower(): v.decode("latin1") for k, v in scope.get("headers", [])}
-    user, require_auth, cfg = await _authenticate_ws_cookie(headers.get("cookie", ""))
+    cookie_parts = [
+        v.decode("latin1")
+        for k, v in scope.get("headers", [])
+        if k.lower() == b"cookie"
+    ]
+    cookie_header = "; ".join(cookie_parts)
+    user, require_auth, cfg = await _authenticate_ws_cookie(cookie_header)
     if require_auth and user is None:
+        present_names = sorted(parse_cookie(cookie_header).keys()) if cookie_header else []
+        print(f"[yodel-base] /console-ws auth rejected (cookies present: {present_names})", flush=True)
         await send({"type": "websocket.close", "code": 4401})
         return
 
@@ -190,6 +227,7 @@ async def _handle_console_ws(scope, receive, send):
                         "sttStatus": yodel_base.STT.status,
                         "rawClients": len(yodel_base.BROKER.raw_clients.get(sess.topic, ())),
                     })
+                    await _replay_recent_presence(sess)
                 elif act == "ptt_start":
                     sess.clip_counter = (sess.clip_counter + 1) & 0x7FFF or 1
                     sess.active_clip_id = sess.clip_counter

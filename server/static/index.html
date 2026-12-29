@@ -740,7 +740,7 @@ themeBtn.onclick = () => {
   document.documentElement.dataset.theme = next;
   localStorage.setItem('yodel_theme', next);
   syncThemeBtn();
-  if (tileLayer) tileLayer.setUrl(cartoTileUrl());
+  syncMapTileLayers();
 };
 
 // --- Play/Pause & Cues toggles ---
@@ -954,17 +954,29 @@ function playClipChunks(chunks) {
   src.start();
 }
 
-// --- Leaflet Crew Map ---
+// --- Leaflet Crew Map (Esri ArcGIS Public Basemaps — zero API key, zero watermarks) ---
 let map = null;
 let tileLayer = null;
+let tileLabelLayer = null;
 const peerMarkers = new Map();
 const pinMarkers = [];
 
-function cartoTileUrl() {
+const ARCGIS_DARK_BASE = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}';
+const ARCGIS_DARK_LABELS = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}';
+const ARCGIS_DAYLIGHT_TOPO = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}';
+
+function syncMapTileLayers() {
+  if (!map || !tileLayer) return;
   const isLight = document.documentElement.dataset.theme === 'light';
-  return isLight
-    ? 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png'
-    : 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
+  tileLayer.setUrl(isLight ? ARCGIS_DAYLIGHT_TOPO : ARCGIS_DARK_BASE);
+  if (isLight) {
+    if (tileLabelLayer && map.hasLayer(tileLabelLayer)) map.removeLayer(tileLabelLayer);
+  } else {
+    if (!tileLabelLayer) {
+      tileLabelLayer = L.tileLayer(ARCGIS_DARK_LABELS, { maxZoom: 19, opacity: 0.92 });
+    }
+    if (!map.hasLayer(tileLabelLayer)) tileLabelLayer.addTo(map);
+  }
 }
 
 function initMap() {
@@ -972,12 +984,15 @@ function initMap() {
     setTimeout(() => map.invalidateSize(), 60);
     return;
   }
+  const isLight = document.documentElement.dataset.theme === 'light';
   map = L.map('map', { zoomControl: true }).setView([39.56, -119.81], 13);
-  tileLayer = L.tileLayer(cartoTileUrl(), {
-    subdomains: 'abcd',
-    maxZoom: 20,
-    attribution: '&copy; OpenStreetMap &copy; CARTO',
+  tileLayer = L.tileLayer(isLight ? ARCGIS_DAYLIGHT_TOPO : ARCGIS_DARK_BASE, {
+    maxZoom: 19,
+    attribution: '&copy; Esri &copy; OpenStreetMap',
   }).addTo(map);
+  if (!isLight) {
+    tileLabelLayer = L.tileLayer(ARCGIS_DARK_LABELS, { maxZoom: 19, opacity: 0.92 }).addTo(map);
+  }
   map.on('mousemove', (e) => {
     document.getElementById('mapCoords').textContent = `${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)}`;
   });
