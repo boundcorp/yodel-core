@@ -3,6 +3,7 @@
 #include <RadioLib.h>
 #include "nrf_wdt.h"
 #include "t1000e_pins.h"
+#include "yodel_cad_fallback.h"
 #include "yodel_relay_core.h"
 #include "yodel_serial_bridge.h"
 
@@ -56,7 +57,8 @@ static bool txInFlight = false;
 static bool txInFlightFromSerial = false;
 static uint16_t txInFlightLen = 0;
 static uint32_t txStartedMs = 0;
-static constexpr uint32_t TX_TIMEOUT_MS = 1500;
+static constexpr uint32_t TX_TIMEOUT_SF7_MS = 1500;
+static constexpr uint32_t TX_TIMEOUT_SF10_MS = 3200;
 
 static yodel_fw::BleRadioConfig activeConfig;
 static yodel_fw::BleRadioConfig pendingConfig;
@@ -73,6 +75,7 @@ static bool serialLineOverflow = false;
 // 8-slot FIFO queue for BLE & Serial outgoing LoRa packets (prevents single-slot overwrite)
 static yodel_fw::TxRingQueue<8> txQueue;
 static yodel_fw::BlindRelayEngine relayEngine;
+static yodel_fw::DualModemCadScheduler cadScheduler;
 
 #if !YODEL_RELAY_ONLY
 static bool lastBtnState = false;
@@ -105,8 +108,24 @@ static void serialWriteNonBlocking(const char* str, size_t len) {
   }
 }
 
+static void tuneModemTier(yodel_fw::RfModemTier tier, bool enterReceive) {
+  if (!radioReady) return;
+  const yodel_fw::ModemProfileParams p =
+      yodel_fw::profileForTier(tier, activeConfig.sf, activeConfig.bwKhz);
+  radio.standby();
+  radio.setSpreadingFactor(p.sf);
+  radio.setBandwidth(p.bwKhz);
+  radio.setPreambleLength(p.preambleSymbols);
+  radioIrqFlag = false;
+  if (enterReceive) {
+    radio.startReceive();
+  }
+}
+
 static void applyRadioConfig(const yodel_fw::BleRadioConfig& cfg) {
   activeConfig = cfg;
+  cadScheduler.setPrimaryConfig(cfg.sf, cfg.bwKhz);
+  cadScheduler.reset(millis());
 #if !YODEL_RELAY_ONLY
   uint8_t packed[8];
   yodel_fw::encodeBleConfig(cfg, packed);
@@ -120,18 +139,19 @@ static void applyRadioConfig(const yodel_fw::BleRadioConfig& cfg) {
   radio.setCodingRate(5);
   radio.setOutputPower(cfg.txDbm);
   radio.setSyncWord(YODEL_LORA_SYNC_WORD);
+  radio.setPreambleLength(yodel_fw::YODEL_FAST_PREAMBLE_SYMS);
   radioIrqFlag = false;
   radio.startReceive();
 }
 
 static void printSerialStatus() {
-  char buf[192];
+  char buf[240];
   const uint32_t freqKhz = static_cast<uint32_t>(activeConfig.freqMhz * 1000.0f + 0.5f);
   const uint16_t bwKhz = static_cast<uint16_t>(activeConfig.bwKhz + 0.5f);
   int n = snprintf(
       buf,
       sizeof(buf),
-      "YSTAT,READY=%d,ERR=%d,FREQ=%lu,SF=%u,BW=%u,TXP=%d,RELAY=%d,RELAYED=%lu,RX=%lu,TX=%lu,QDROP=%lu\n",
+      "YSTAT,READY=%d,ERR=%d,FREQ=%lu,SF=%u,BW=%u,TXP=%d,RELAY=%d,RELAYED=%lu,RX=%lu,TX=%lu,QDROP=%lu,CAD=%d,CADP=%lu,CADD=%lu,RX10=%lu,TX10=%lu\n",
       radioReady ? 1 : 0,
       static_cast<int>(radioInitState),
       static_cast<unsigned long>(freqKhz),
@@ -142,7 +162,12 @@ static void printSerialStatus() {
       static_cast<unsigned long>(relayEngine.relayedCount()),
       static_cast<unsigned long>(rxPacketCount),
       static_cast<unsigned long>(txPacketCount),
-      static_cast<unsigned long>(txQueue.droppedCount() + serialDropCount));
+      static_cast<unsigned long>(txQueue.droppedCount() + serialDropCount),
+      cadScheduler.isAutoCadEligible() ? 1 : 0,
+      static_cast<unsigned long>(cadScheduler.cadPeeks()),
+      static_cast<unsigned long>(cadScheduler.cadDetects()),
+      static_cast<unsigned long>(cadScheduler.sf10RxCount()),
+      static_cast<unsigned long>(cadScheduler.sf10TxCount()));
   if (n > 0) {
     serialWriteNonBlocking(buf, static_cast<size_t>(n));
   }
@@ -163,6 +188,12 @@ static void handleSerialLine(const char* line) {
       if (n > 0) serialWriteNonBlocking(resp, static_cast<size_t>(n));
       break;
     }
+    case yodel_fw::SerialCmdKind::SET_AUTO_CAD: {
+      cadScheduler.setEnabled(cmd.autoCadEnabled);
+      int n = snprintf(resp, sizeof(resp), "YOK,CAD,%d\n", cadScheduler.isEnabled() ? 1 : 0);
+      if (n > 0) serialWriteNonBlocking(resp, static_cast<size_t>(n));
+      break;
+    }
     case yodel_fw::SerialCmdKind::SET_CONFIG: {
       taskENTER_CRITICAL();
       pendingConfig = cmd.config;
@@ -179,13 +210,17 @@ static void handleSerialLine(const char* line) {
       if (n > 0) serialWriteNonBlocking(resp, static_cast<size_t>(n));
       break;
     }
-    case yodel_fw::SerialCmdKind::TX_PACKET: {
+    case yodel_fw::SerialCmdKind::TX_PACKET:
+    case yodel_fw::SerialCmdKind::TX_DEEP_SF10: {
       if (!radioReady) {
         const char* err = "YERR,RADIO_NOT_READY\n";
         serialWriteNonBlocking(err, strlen(err));
       } else {
+        const uint8_t tier = (cmd.kind == yodel_fw::SerialCmdKind::TX_DEEP_SF10)
+                                 ? static_cast<uint8_t>(yodel_fw::RfModemTier::DEEP_SF10)
+                                 : static_cast<uint8_t>(yodel_fw::RfModemTier::FAST_SF7);
         taskENTER_CRITICAL();
-        bool queued = txQueue.push(cmd.packet, cmd.packetLen, true);
+        bool queued = txQueue.push(cmd.packet, cmd.packetLen, true, tier);
         taskEXIT_CRITICAL();
         if (!queued) {
           const char* err = "YERR,TX_QUEUE_FULL\n";
@@ -288,8 +323,19 @@ static void setupBle() {
 }
 #endif
 
-static void startNonBlockingTx(const uint8_t* buf, uint16_t len, bool fromSerial) {
+static void startNonBlockingTx(
+    const uint8_t* buf,
+    uint16_t len,
+    bool fromSerial,
+    yodel_fw::RfModemTier tier = yodel_fw::RfModemTier::FAST_SF7) {
   relayEngine.markLocalTx(buf, len);
+  if (tier == yodel_fw::RfModemTier::DEEP_SF10) {
+    // Extended 150-symbol (~614 ms) SF10/250k preamble guarantees receivers peeking SF10
+    // every 500 ms catch CAD_DETECTED and dwell to receive the packet.
+    tuneModemTier(yodel_fw::RfModemTier::DEEP_SF10, false);
+  } else if (cadScheduler.state() != yodel_fw::DualModemState::RX_SF7) {
+    tuneModemTier(yodel_fw::RfModemTier::FAST_SF7, false);
+  }
   radioIrqFlag = false;
   int16_t st = radio.startTransmit(const_cast<uint8_t*>(buf), len);
   if (st == RADIOLIB_ERR_NONE) {
@@ -297,6 +343,7 @@ static void startNonBlockingTx(const uint8_t* buf, uint16_t len, bool fromSerial
     txInFlightFromSerial = fromSerial;
     txInFlightLen = len;
     txStartedMs = millis();
+    cadScheduler.onTxStart(tier, txStartedMs);
     digitalWrite(YODEL_LED_PIN, LOW);
   } else {
     if (fromSerial) {
@@ -304,8 +351,7 @@ static void startNonBlockingTx(const uint8_t* buf, uint16_t len, bool fromSerial
       int n = snprintf(err, sizeof(err), "YERR,TX_FAIL,%d\n", static_cast<int>(st));
       if (n > 0) serialWriteNonBlocking(err, static_cast<size_t>(n));
     }
-    radioIrqFlag = false;
-    radio.startReceive();
+    tuneModemTier(yodel_fw::RfModemTier::FAST_SF7, true);
   }
 }
 
@@ -380,10 +426,11 @@ void loop() {
   }
 #endif
 
-  // 3. Handle radio IRQ (either TX_DONE or RX_DONE, inspected via LR1110 IRQ register)
+  // 3. Handle radio IRQ (TX_DONE, CAD_DONE/CAD_DETECTED, or RX_DONE)
   if (radioReady && radioIrqFlag) {
     radioIrqFlag = false;
     const uint32_t irqFlags = radio.getIrqStatus();
+    const uint32_t nowMs = millis();
 
     if (txInFlight) {
       if ((irqFlags & RADIOLIB_LR11X0_IRQ_TX_DONE) != 0U ||
@@ -397,16 +444,36 @@ void loop() {
           int n = snprintf(ack, sizeof(ack), "YOK,TX,%u\n", static_cast<unsigned>(txInFlightLen));
           if (n > 0) serialWriteNonBlocking(ack, static_cast<size_t>(n));
         }
-        radioIrqFlag = false;
-        radio.startReceive();
+        if (cadScheduler.onTxComplete(nowMs)) {
+          tuneModemTier(yodel_fw::RfModemTier::FAST_SF7, true);
+        } else {
+          radioIrqFlag = false;
+          radio.startReceive();
+        }
+      }
+    } else if (cadScheduler.state() == yodel_fw::DualModemState::CAD_SF10) {
+      const bool detected = (irqFlags & RADIOLIB_LR11X0_IRQ_CAD_DETECTED) != 0U;
+      const bool done = (irqFlags & RADIOLIB_LR11X0_IRQ_CAD_DONE) != 0U;
+      if (detected || done) {
+        if (cadScheduler.onCadComplete(detected, nowMs)) {
+          // Stay on SF10/250k and dwell for incoming long-range packet
+          radioIrqFlag = false;
+          radio.startReceive();
+        } else {
+          // Channel free: snap immediately back to SF7/500k RX
+          tuneModemTier(yodel_fw::RfModemTier::FAST_SF7, true);
+        }
       }
     } else if ((irqFlags & RADIOLIB_LR11X0_IRQ_RX_DONE) != 0U) {
       uint8_t rawBuf[yodel_fw::YODEL_MAX_PACKET_LEN];
       size_t len = radio.getPacketLength();
+      bool restoreSf7 = false;
       if (len > 0 && len <= sizeof(rawBuf)) {
         int st = radio.readData(rawBuf, len);
         if (st == RADIOLIB_ERR_NONE) {
           rxPacketCount++;
+          yodel_fw::RfModemTier rxTier = yodel_fw::RfModemTier::FAST_SF7;
+          restoreSf7 = cadScheduler.onRxPacket(nowMs, &rxTier);
           const int16_t rssi = static_cast<int16_t>(radio.getRSSI());
           const float snr = radio.getSNR();
 
@@ -418,7 +485,7 @@ void loop() {
           }
 
           if (relayRuntimeEnabled) {
-            relayEngine.scheduleIfEligible(rawBuf, len, millis());
+            relayEngine.scheduleIfEligible(rawBuf, len, nowMs, static_cast<uint8_t>(rxTier));
           }
 #if !YODEL_RELAY_ONLY
           if (Bluefruit.connected()) {
@@ -433,13 +500,21 @@ void loop() {
 #endif
         }
       }
-      radioIrqFlag = false;
-      radio.startReceive();
+      if (restoreSf7) {
+        tuneModemTier(yodel_fw::RfModemTier::FAST_SF7, true);
+      } else {
+        radioIrqFlag = false;
+        radio.startReceive();
+      }
     }
   }
 
   // 4. Safety timeout guard if TX_DONE IRQ was somehow missed
-  if (radioReady && txInFlight && (millis() - txStartedMs) > TX_TIMEOUT_MS) {
+  const uint32_t txTimeoutMs =
+      (cadScheduler.activeTxTier() == yodel_fw::RfModemTier::DEEP_SF10)
+          ? TX_TIMEOUT_SF10_MS
+          : TX_TIMEOUT_SF7_MS;
+  if (radioReady && txInFlight && (millis() - txStartedMs) > txTimeoutMs) {
     radio.finishTransmit();
     txInFlight = false;
     digitalWrite(YODEL_LED_PIN, HIGH);
@@ -447,8 +522,12 @@ void loop() {
       const char* err = "YERR,TX_TIMEOUT\n";
       serialWriteNonBlocking(err, strlen(err));
     }
-    radioIrqFlag = false;
-    radio.startReceive();
+    if (cadScheduler.onTxComplete(millis())) {
+      tuneModemTier(yodel_fw::RfModemTier::FAST_SF7, true);
+    } else {
+      radioIrqFlag = false;
+      radio.startReceive();
+    }
   }
 
   // 5. Apply deferred BLE/Serial radio config safely on loop() when radio is idle
@@ -462,25 +541,52 @@ void loop() {
   }
 
   // 6. Drain queued BLE/Serial TX frames (non-blocking) when radio is idle
-  if (radioReady && !txInFlight) {
+  if (radioReady && !txInFlight && cadScheduler.state() != yodel_fw::DualModemState::CAD_SF10) {
     uint8_t nextPkt[yodel_fw::YODEL_MAX_PACKET_LEN];
     uint16_t nextLen = 0;
     bool fromSerial = false;
+    uint8_t modemTier = 0;
     bool hasNext = false;
     taskENTER_CRITICAL();
-    hasNext = txQueue.pop(nextPkt, &nextLen, &fromSerial);
+    hasNext = txQueue.pop(nextPkt, &nextLen, &fromSerial, &modemTier);
     taskEXIT_CRITICAL();
     if (hasNext) {
-      startNonBlockingTx(nextPkt, nextLen, fromSerial);
+      startNonBlockingTx(
+          nextPkt,
+          nextLen,
+          fromSerial,
+          static_cast<yodel_fw::RfModemTier>(modemTier));
     }
   }
 
-  // 7. Drain due blind-relay rebroadcasts when radio is idle
-  if (radioReady && !txInFlight && relayRuntimeEnabled) {
+  // 7. Drain due blind-relay rebroadcasts when radio is idle (preserving RX SF7 vs SF10 tier)
+  if (radioReady && !txInFlight && relayRuntimeEnabled &&
+      cadScheduler.state() != yodel_fw::DualModemState::CAD_SF10) {
     uint8_t relayOut[yodel_fw::YODEL_MAX_PACKET_LEN];
     uint16_t relayOutLen = 0;
-    if (relayEngine.popDue(millis(), relayOut, &relayOutLen)) {
-      startNonBlockingTx(relayOut, relayOutLen, false);
+    uint8_t relayTier = 0;
+    if (relayEngine.popDue(millis(), relayOut, &relayOutLen, &relayTier)) {
+      startNonBlockingTx(
+          relayOut,
+          relayOutLen,
+          false,
+          static_cast<yodel_fw::RfModemTier>(relayTier));
+    }
+  }
+
+  // 8. Auto SF7 + CAD-Scanned SF10 Long-Range Fallback scheduler
+  if (radioReady && !txInFlight) {
+    const bool hasPendingTx = !txQueue.empty() || (relayRuntimeEnabled && relayEngine.pendingCount() > 0);
+    const yodel_fw::CadTickAction cadAct = cadScheduler.poll(millis(), hasPendingTx);
+    if (cadAct == yodel_fw::CadTickAction::START_SF10_CAD) {
+      tuneModemTier(yodel_fw::RfModemTier::DEEP_SF10, false);
+      int16_t cadSt = radio.startChannelScan();
+      if (cadSt != RADIOLIB_ERR_NONE) {
+        cadScheduler.onCadComplete(false, millis());
+        tuneModemTier(yodel_fw::RfModemTier::FAST_SF7, true);
+      }
+    } else if (cadAct == yodel_fw::CadTickAction::RETURN_TO_SF7_RX) {
+      tuneModemTier(yodel_fw::RfModemTier::FAST_SF7, true);
     }
   }
 

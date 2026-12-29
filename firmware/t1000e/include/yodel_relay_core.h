@@ -76,6 +76,7 @@ struct RelaySlot {
   uint8_t data[YODEL_MAX_PACKET_LEN];
   uint16_t len = 0;
   uint32_t dueMs = 0;
+  uint8_t modemTier = 0;  // 0 = primary SF7/500k, 1 = deep SF10/250k extended preamble
   bool active = false;
 };
 
@@ -100,7 +101,7 @@ class BlindRelayEngine {
     }
   }
 
-  bool scheduleIfEligible(const uint8_t* pkt, size_t len, uint32_t nowMs) {
+  bool scheduleIfEligible(const uint8_t* pkt, size_t len, uint32_t nowMs, uint8_t modemTier = 0) {
     if (len < YODEL_MIN_PACKET_LEN || len > YODEL_MAX_PACKET_LEN) return false;
     const uint8_t ver = (pkt[0] >> 4) & 0x0F;
     const uint8_t ptype = pkt[0] & 0x0F;
@@ -128,6 +129,7 @@ class BlindRelayEngine {
     // Increment hopCount (masked out of AES-GCM AAD so blind relay preserves authentication)
     slot.data[7] = static_cast<uint8_t>((((hopCount + 1) & 0x0F) << 4) | (maxHops & 0x0F));
     slot.len = static_cast<uint16_t>(len);
+    slot.modemTier = modemTier;
 
     // Tight jitter for live audio (8-17 ms), medium for control/NACK/beacon/pin,
     // widest for background MEDIA & SYNC catch-up so live voice always wins the channel.
@@ -145,7 +147,7 @@ class BlindRelayEngine {
     return true;
   }
 
-  bool popDue(uint32_t nowMs, uint8_t* outBuf, uint16_t* outLen) {
+  bool popDue(uint32_t nowMs, uint8_t* outBuf, uint16_t* outLen, uint8_t* outModemTier = nullptr) {
     size_t bestIdx = RELAY_QUEUE_SIZE;
     for (size_t i = 0; i < RELAY_QUEUE_SIZE; ++i) {
       if (!slots_[i].active) continue;
@@ -161,8 +163,10 @@ class BlindRelayEngine {
     RelaySlot& slot = slots_[bestIdx];
     memcpy(outBuf, slot.data, slot.len);
     *outLen = slot.len;
+    if (outModemTier != nullptr) *outModemTier = slot.modemTier;
     slot.active = false;
     slot.len = 0;
+    slot.modemTier = 0;
     relayedCount_++;
     return true;
   }
@@ -250,6 +254,7 @@ class TxRingQueue {
     uint8_t data[YODEL_MAX_PACKET_LEN] = {0};
     uint16_t len = 0;
     bool fromSerial = false;
+    uint8_t modemTier = 0;  // 0 = primary SF7/500k, 1 = deep SF10/250k extended preamble
   };
 
   void clear() {
@@ -259,7 +264,7 @@ class TxRingQueue {
     dropped_ = 0;
   }
 
-  bool push(const uint8_t* pkt, uint16_t len, bool fromSerial = false) {
+  bool push(const uint8_t* pkt, uint16_t len, bool fromSerial = false, uint8_t modemTier = 0) {
     if (pkt == nullptr || len == 0 || len > YODEL_MAX_PACKET_LEN) return false;
     if (count_ >= Capacity) {
       dropped_++;
@@ -269,17 +274,19 @@ class TxRingQueue {
     memcpy(dst.data, pkt, len);
     dst.len = len;
     dst.fromSerial = fromSerial;
+    dst.modemTier = modemTier;
     tail_ = (tail_ + 1) % Capacity;
     count_++;
     return true;
   }
 
-  bool pop(uint8_t* outBuf, uint16_t* outLen, bool* outFromSerial = nullptr) {
+  bool pop(uint8_t* outBuf, uint16_t* outLen, bool* outFromSerial = nullptr, uint8_t* outModemTier = nullptr) {
     if (count_ == 0 || outBuf == nullptr || outLen == nullptr) return false;
     const Entry& src = entries_[head_];
     memcpy(outBuf, src.data, src.len);
     *outLen = src.len;
     if (outFromSerial != nullptr) *outFromSerial = src.fromSerial;
+    if (outModemTier != nullptr) *outModemTier = src.modemTier;
     head_ = (head_ + 1) % Capacity;
     count_--;
     return true;

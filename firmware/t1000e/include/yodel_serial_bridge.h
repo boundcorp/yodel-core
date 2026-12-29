@@ -14,8 +14,10 @@ static constexpr size_t YODEL_SERIAL_LINE_MAX = 560;  // "YTX," + 480 hex chars 
 enum class SerialCmdKind : uint8_t {
   NONE = 0,
   TX_PACKET,
+  TX_DEEP_SF10,
   SET_CONFIG,
   SET_RELAY,
+  SET_AUTO_CAD,
   GET_STAT,
   INVALID,
 };
@@ -26,6 +28,7 @@ struct SerialCommand {
   uint16_t packetLen = 0;
   BleRadioConfig config;
   bool relayEnabled = false;
+  bool autoCadEnabled = true;
 };
 
 inline int hexNibble(char c) {
@@ -125,6 +128,28 @@ inline SerialCommand parseSerialCommand(const char* rawLine) {
         pktLen >= YODEL_MIN_PACKET_LEN) {
       cmd.kind = SerialCmdKind::TX_PACKET;
       cmd.packetLen = pktLen;
+    } else {
+      cmd.kind = SerialCmdKind::INVALID;
+    }
+    return cmd;
+  }
+
+  if (strncmp(rawLine, "YTX10,", 6) == 0) {
+    uint16_t pktLen = 0;
+    if (decodeHex(rawLine + 6, cmd.packet, YODEL_MAX_PACKET_LEN, &pktLen) &&
+        pktLen >= YODEL_MIN_PACKET_LEN) {
+      cmd.kind = SerialCmdKind::TX_DEEP_SF10;
+      cmd.packetLen = pktLen;
+    } else {
+      cmd.kind = SerialCmdKind::INVALID;
+    }
+    return cmd;
+  }
+
+  if (strncmp(rawLine, "YCAD,", 5) == 0) {
+    if ((rawLine[5] == '0' || rawLine[5] == '1') && isLineEndOrSpace(rawLine + 6)) {
+      cmd.kind = SerialCmdKind::SET_AUTO_CAD;
+      cmd.autoCadEnabled = (rawLine[5] == '1');
     } else {
       cmd.kind = SerialCmdKind::INVALID;
     }

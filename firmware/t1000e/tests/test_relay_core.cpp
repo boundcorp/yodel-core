@@ -2,6 +2,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include "yodel_cad_fallback.h"
 #include "yodel_relay_core.h"
 #include "yodel_serial_bridge.h"
 
@@ -307,6 +308,130 @@ int main() {
     assert(memcmp(outSync + 12, reqPkt + 12, sizeof(reqPkt) - 12) == 0);
   }
 
-  printf("T1000E_FIRMWARE_HOST_TEST PASS (17/17 suites: dedup, ring64, relay4-fifo, loop-guard, ble-cfg, ble-rx, gps-beacon, location-pin, pkt-validation, millis-wrap, serial-rx-tx, serial-cfg-stat, serial-reject, tx-ring-fifo, cfg-roundtrip, media-relay, sync-relay)\n");
+  // 18. Auto SF7 + CAD-scanned SF10 fallback: 500ms peek cadence, CAD_FREE snap-back, CAD_DETECTED dwell + RX restore
+  {
+    DualModemCadScheduler cad;
+    cad.reset(1000);
+    assert(cad.isAutoCadEligible());
+    assert(cad.state() == DualModemState::RX_SF7);
+    // Inside initial 1500ms holdoff -> no CAD peek yet
+    assert(cad.poll(2000, false) == CadTickAction::NONE);
+    // Past 1500ms holdoff -> first SF10 CAD peek fires
+    assert(cad.poll(2600, false) == CadTickAction::START_SF10_CAD);
+    assert(cad.state() == DualModemState::CAD_SF10);
+    assert(cad.cadPeeks() == 1);
+    // Channel free -> snap straight back to SF7
+    assert(!cad.onCadComplete(false, 2610));
+    assert(cad.state() == DualModemState::RX_SF7);
+    // Next peek blocked until >= 500ms since lastCadMs (2600)
+    assert(cad.poll(3050, false) == CadTickAction::NONE);
+    assert(cad.poll(3100, false) == CadTickAction::START_SF10_CAD);
+    assert(cad.cadPeeks() == 2);
+    // CAD detected -> enter SF10 RX dwell
+    assert(cad.onCadComplete(true, 3110));
+    assert(cad.state() == DualModemState::RX_SF10_DWELL);
+    assert(cad.cadDetects() == 1);
+    assert(cad.currentRxTier() == RfModemTier::DEEP_SF10);
+    // Receiving the SF10 packet restores SF7 RX immediately
+    RfModemTier rxTier = RfModemTier::FAST_SF7;
+    assert(cad.onRxPacket(3550, &rxTier));
+    assert(rxTier == RfModemTier::DEEP_SF10);
+    assert(cad.sf10RxCount() == 1);
+    assert(cad.state() == DualModemState::RX_SF7);
+  }
+
+  // 19. SF7 live voice burst holdoff (1500ms) & pending TX preemption prevent CAD interruptions
+  {
+    DualModemCadScheduler cad;
+    cad.reset(0);
+    // Advance past initial holdoff, then simulate live SF7 RX packet
+    RfModemTier rxTier = RfModemTier::DEEP_SF10;
+    assert(!cad.onRxPacket(5000, &rxTier));
+    assert(rxTier == RfModemTier::FAST_SF7);
+    // Must stay suppressed for 1500ms after SF7 activity
+    assert(cad.poll(6400, false) == CadTickAction::NONE);
+    // Even after holdoff, pending TX preempts CAD
+    assert(cad.poll(6600, true) == CadTickAction::NONE);
+    // Once TX queue is idle, CAD resumes
+    assert(cad.poll(6600, false) == CadTickAction::START_SF10_CAD);
+  }
+
+  // 20. CAD timeout (40ms), SF10 RX dwell timeout (1200ms) & 32-bit millis() wraparound safety
+  {
+    DualModemCadScheduler cad;
+    cad.reset(0xFFFFF000U);
+    assert(cad.poll(0xFFFFF600U, false) == CadTickAction::START_SF10_CAD);
+    // Missed CAD IRQ recovers after 40ms
+    assert(cad.poll(0xFFFFF630U, false) == CadTickAction::RETURN_TO_SF7_RX);
+    assert(cad.state() == DualModemState::RX_SF7);
+    // Trigger CAD across 32-bit wraparound and test dwell timeout (1200ms)
+    assert(cad.poll(0xFFFFF900U, false) == CadTickAction::START_SF10_CAD);
+    assert(cad.onCadComplete(true, 0xFFFFF910U));
+    assert(cad.poll(0xFFFFFD00U, false) == CadTickAction::NONE);
+    assert(cad.poll(0x00000100U, false) == CadTickAction::RETURN_TO_SF7_RX);
+    assert(cad.state() == DualModemState::RX_SF7);
+  }
+
+  // 21. Extended-preamble SF10 profile math, manual SF10 stand-down, YTX10 & YCAD serial commands
+  {
+    const ModemProfileParams deep = profileForTier(RfModemTier::DEEP_SF10, 7, 500.0f);
+    assert(deep.sf == 10);
+    assert(fabsf(deep.bwKhz - 250.0f) < 0.01f);
+    assert(deep.preambleSymbols == 150);  // 150 * 4.096ms = 614.4ms > 500ms CAD period
+    const ModemProfileParams fast = profileForTier(RfModemTier::FAST_SF7, 7, 500.0f);
+    assert(fast.sf == 7 && fast.preambleSymbols == 8);
+
+    DualModemCadScheduler cad;
+    cad.reset(0);
+    cad.setPrimaryConfig(10, 250.0f);
+    assert(!cad.isAutoCadEligible());
+    assert(cad.poll(10000, false) == CadTickAction::NONE);
+
+    // SF10 TX on auto-CAD SF7 puck requires restoring SF7 on completion
+    cad.setPrimaryConfig(7, 500.0f);
+    cad.onTxStart(RfModemTier::DEEP_SF10, 12000);
+    assert(cad.sf10TxCount() == 1);
+    assert(cad.onTxComplete(13200));
+    assert(cad.state() == DualModemState::RX_SF7);
+
+    // Serial YCAD & YTX10 parsing
+    SerialCommand cadOff = parseSerialCommand("YCAD,0");
+    assert(cadOff.kind == SerialCmdKind::SET_AUTO_CAD && !cadOff.autoCadEnabled);
+    SerialCommand cadOn = parseSerialCommand("YCAD,1");
+    assert(cadOn.kind == SerialCmdKind::SET_AUTO_CAD && cadOn.autoCadEnabled);
+    assert(parseSerialCommand("YCAD,2").kind == SerialCmdKind::INVALID);
+
+    char ytx10Cmd[YODEL_SERIAL_LINE_MAX];
+    snprintf(ytx10Cmd, sizeof(ytx10Cmd), "YTX10,%s", rxLine + 11);
+    SerialCommand parsedTx10 = parseSerialCommand(ytx10Cmd);
+    assert(parsedTx10.kind == SerialCmdKind::TX_DEEP_SF10);
+    assert(parsedTx10.packetLen == sizeof(serPkt));
+  }
+
+  // 22. Dual-tier BlindRelayEngine & TxRingQueue preserve SF10 modemTier end-to-end
+  {
+    BlindRelayEngine dualRelay;
+    uint8_t pinSf10[56];
+    makePacket(pinSf10, sizeof(pinSf10), 2, YODEL_PKT_LOCATION_PIN, 101, 0xC003, 88, 0, 2, 9501);
+    assert(dualRelay.scheduleIfEligible(
+        pinSf10, sizeof(pinSf10), 4000, static_cast<uint8_t>(RfModemTier::DEEP_SF10)));
+    uint8_t relOut[YODEL_MAX_PACKET_LEN];
+    uint16_t relLen = 0;
+    uint8_t relTier = 0;
+    assert(dualRelay.popDue(4100, relOut, &relLen, &relTier));
+    assert(relLen == sizeof(pinSf10));
+    assert(relTier == static_cast<uint8_t>(RfModemTier::DEEP_SF10));
+
+    TxRingQueue<4> dualTx;
+    assert(dualTx.push(pinSf10, sizeof(pinSf10), true, static_cast<uint8_t>(RfModemTier::DEEP_SF10)));
+    uint8_t popOut[YODEL_MAX_PACKET_LEN];
+    uint16_t popLen = 0;
+    bool popSer = false;
+    uint8_t popTier = 0;
+    assert(dualTx.pop(popOut, &popLen, &popSer, &popTier));
+    assert(popSer && popTier == static_cast<uint8_t>(RfModemTier::DEEP_SF10));
+  }
+
+  printf("T1000E_FIRMWARE_HOST_TEST PASS (22/22 suites: dedup, ring64, relay4-fifo, loop-guard, ble-cfg, ble-rx, gps-beacon, location-pin, pkt-validation, millis-wrap, serial-rx-tx, serial-cfg-stat, serial-reject, tx-ring-fifo, cfg-roundtrip, media-relay, sync-relay, cad-scan-dwell, sf7-holdoff, cad-timeout-wrap, sf10-preamble-serial, dual-tier-relay)\n");
   return 0;
 }

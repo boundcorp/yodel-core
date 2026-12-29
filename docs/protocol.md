@@ -2,11 +2,17 @@
 
 Yodel eliminates the "Live vs Async" mode switch. **Every utterance streams live AND becomes a verifiably delivered historical clip via selective-repeat NACK repair.**
 
-## 1. Radio Profiles (US915)
-| Profile | Freq | SF | BW | CR | TX Power | Default Opus |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `LIVE_SF7_BW500` | 915.0 MHz | 7 | 500 kHz | 4/5 | +22 dBm | 8 kbps (60 ms, In-Band FEC) |
-| `DEEP_SF10_BW250` | 915.0 MHz | 10 | 250 kHz | 4/5 | +22 dBm | 6 kbps (60 ms, In-Band FEC) |
+## 1. Radio Profiles (US915) & Auto SF7 / CAD-Scanned SF10 Fallback
+| Profile | Freq | SF | BW | CR | Preamble | TX Power | Default Opus |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `LIVE_SF7_BW500` (Default RX) | 915.0 MHz | 7 | 500 kHz | 4/5 | 8 sym (`2.05 ms`) | +22 dBm | 8 kbps (60 ms, In-Band FEC) |
+| `DEEP_SF10_BW250` (CAD Fallback) | 915.0 MHz | 10 | 250 kHz | 4/5 | 150 sym (`614.4 ms`) | +22 dBm | 6 kbps (60 ms, In-Band FEC) |
+
+- **Automatic Dual-Modem CAD Fallback (`yodel_cad_fallback.h`):** T1000-E nodes stay on `SF7 / 500 kHz` RX ~98% of the time for zero-latency 60 ms live voice, suppressing CAD peeks for `1500 ms` after any `SF7` RX/TX burst and whenever TX frames are queued. When idle on `SF7`, the LR1110 performs a ~10 ms hardware Channel Activity Detection (CAD) peek on `SF10 / 250 kHz` every **`500 ms`**:
+  - `CAD_FREE` → immediately snaps back to `SF7 / 500 kHz` RX.
+  - `CAD_DETECTED` → holds `SF10 / 250 kHz` RX dwell (up to `1200 ms`) to decode the incoming long-range packet (transmitted with a `150`-symbol / `614.4 ms` extended preamble), then snaps straight back to `SF7` on `RX_DONE`.
+  - Blind relays preserve the received tier (`SF7` vs `SF10`) so `SF10` packets rebroadcast on `SF10` with the extended preamble.
+  - USB-Serial bridge supports `YTX10,<hex>` (explicit extended-preamble `SF10` TX) and `YCAD,<0|1>` (toggle auto-CAD; automatically stands down when manually tuned to non-`SF7/500k` via `CONFIG`/`YCFG`), reporting `CAD`, `CADP`, `CADD`, `RX10`, `TX10` counters in `YSTAT`.
 
 ## 2. Binary Frame Format (<= 220 bytes)
 ```text
