@@ -3,93 +3,606 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>{{ server_name }} · Sign In</title>
+  <title>{{ server_name }} · Yodel Base Sign In</title>
+  <script>
+    (function () {
+      try {
+        var qs = new URLSearchParams(window.location.search);
+        var qTheme = qs.get('theme');
+        var saved = qTheme || localStorage.getItem('yodel_base_theme');
+        if (saved === 'daylight') document.documentElement.classList.add('daylight');
+      } catch (_) {}
+    })();
+  </script>
   <style>
     :root {
-      --bg: #0b1016; --surface: #141d27; --panel: #1b2735; --border: #2a3c50;
-      --text: #f4f7fa; --muted: #9eb3c8; --beacon: #ff6a2b; --danger: #f87171;
+      --bg: #0b1016;
+      --bg-glow: #182536;
+      --surface: #141d27;
+      --panel: #1b2735;
+      --border: #2a3c50;
+      --text: #f4f7fa;
+      --muted: #9eb3c8;
+      --beacon: #ff6a2b;
+      --beacon-text: #0b1016;
+      --cyan: #38bdf8;
+      --mint: #34d399;
+      --danger: #f87171;
+      --shadow: 0 22px 54px rgba(0, 0, 0, 0.48);
+    }
+    html.daylight {
+      --bg: #f4f7fa;
+      --bg-glow: #e4edf6;
+      --surface: #ffffff;
+      --panel: #eef3f8;
+      --border: #cbd5e1;
+      --text: #0b1016;
+      --muted: #475569;
+      --beacon: #c23b06;
+      --beacon-text: #ffffff;
+      --cyan: #0369a1;
+      --mint: #047857;
+      --danger: #b91c1c;
+      --shadow: 0 18px 42px rgba(15, 23, 42, 0.1);
     }
     * { box-sizing: border-box; }
     body {
-      margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
-      background: radial-gradient(circle at top, #182536, #0b1016 62%);
-      color: var(--text); font-family: Inter, system-ui, sans-serif; padding: 20px;
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      background: radial-gradient(circle at top, var(--bg-glow), var(--bg) 64%);
+      color: var(--text);
+      font-family: Inter, system-ui, -apple-system, sans-serif;
+      padding: 20px 16px;
+    }
+    .shell {
+      width: 100%;
+      max-width: 440px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
     }
     .card {
-      width: 100%; max-width: 390px; background: var(--surface);
-      border: 1px solid var(--border); border-radius: 20px; padding: 28px 24px;
-      box-shadow: 0 20px 50px rgba(0,0,0,0.45);
+      width: 100%;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 24px 22px;
+      box-shadow: var(--shadow);
     }
-    .brand { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
-    .title { font-size: 20px; font-weight: 900; letter-spacing: 0.05em; }
-    .sub { font-family: ui-monospace, monospace; font-size: 11px; color: var(--beacon); letter-spacing: 0.1em; font-weight: 700; }
-    .owner {
-      font-family: ui-monospace, monospace; font-size: 11px; color: var(--muted);
-      background: var(--bg); border: 1px solid var(--border); border-radius: 10px;
-      padding: 8px 11px; margin-bottom: 18px;
+    .top-row {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 16px;
     }
-    label { display: block; font-family: ui-monospace, monospace; font-size: 10px; color: var(--muted); text-transform: uppercase; font-weight: 800; margin-bottom: 5px; }
-    input {
-      width: 100%; background: var(--bg); color: var(--text);
-      border: 1px solid var(--border); border-radius: 11px; padding: 11px 12px;
-      font-size: 14px; margin-bottom: 14px;
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .title { font-size: 20px; font-weight: 900; letter-spacing: 0.03em; line-height: 1.15; }
+    .sub {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 10px;
+      color: var(--beacon);
+      letter-spacing: 0.11em;
+      font-weight: 800;
+      margin-top: 2px;
+    }
+    .theme-btn {
+      cursor: pointer;
+      background: var(--bg);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 6px 11px;
+      font-family: ui-monospace, monospace;
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      white-space: nowrap;
+    }
+    .theme-btn:hover { border-color: var(--beacon); color: var(--text); }
+    .status-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 16px;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-family: ui-monospace, monospace;
+      font-size: 10px;
+      font-weight: 800;
+      padding: 4px 9px;
+      border-radius: 999px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .pill.ok { color: var(--mint); border-color: color-mix(in srgb, var(--mint) 45%, var(--border)); }
+    .pill.info { color: var(--cyan); border-color: color-mix(in srgb, var(--cyan) 45%, var(--border)); }
+    .tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 5px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 4px;
+      margin-bottom: 18px;
+    }
+    .tab-btn {
+      cursor: pointer;
+      border: none;
+      border-radius: 8px;
+      padding: 9px 10px;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+    }
+    .tab-btn.active {
+      background: var(--beacon);
+      color: var(--beacon-text);
+    }
+    .pane { display: none; }
+    .pane.active { display: block; }
+    label {
+      display: block;
+      font-family: ui-monospace, monospace;
+      font-size: 10px;
+      color: var(--muted);
+      text-transform: uppercase;
+      font-weight: 800;
+      letter-spacing: 0.07em;
+      margin-bottom: 5px;
+    }
+    .field-wrap { position: relative; margin-bottom: 14px; }
+    input[type="text"], input[type="password"] {
+      width: 100%;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 11px 12px;
+      font-size: 14px;
+      font-weight: 600;
     }
     input:focus { outline: none; border-color: var(--beacon); }
-    button {
-      width: 100%; cursor: pointer; padding: 12px; border-radius: 12px;
-      border: none; background: var(--beacon); color: #0b1016;
-      font-weight: 900; font-size: 14px; letter-spacing: 0.05em;
+    .pw-toggle {
+      position: absolute;
+      right: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      background: none;
+      border: none;
+      color: var(--muted);
+      cursor: pointer;
+      font-family: ui-monospace, monospace;
+      font-size: 10px;
+      font-weight: 800;
+      padding: 4px 6px;
     }
-    button:hover { filter: brightness(1.06); }
+    .primary-btn {
+      width: 100%;
+      cursor: pointer;
+      padding: 12px;
+      border-radius: 12px;
+      border: none;
+      background: var(--beacon);
+      color: var(--beacon-text);
+      font-weight: 900;
+      font-size: 13px;
+      letter-spacing: 0.06em;
+    }
+    .primary-btn:hover { filter: brightness(1.06); }
+    .ghost-btn {
+      cursor: pointer;
+      padding: 8px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 11px;
+      font-weight: 800;
+    }
+    .ghost-btn:hover { border-color: var(--beacon); }
     .err {
-      background: rgba(248,113,113,0.12); border: 1px solid var(--danger);
-      color: var(--danger); border-radius: 10px; padding: 9px 11px;
-      font-size: 12px; margin-bottom: 14px; font-weight: 700;
+      background: color-mix(in srgb, var(--danger) 12%, transparent);
+      border: 1px solid var(--danger);
+      color: var(--danger);
+      border-radius: 10px;
+      padding: 9px 11px;
+      font-size: 12px;
+      margin-bottom: 14px;
+      font-weight: 700;
     }
     .foot { margin-top: 14px; text-align: center; font-size: 12px; color: var(--muted); }
-    .foot a { color: var(--beacon); text-decoration: none; font-weight: 700; }
+    .foot a { color: var(--beacon); text-decoration: none; font-weight: 800; }
+    .pair-box {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 12px;
+    }
+    .qr-frame {
+      background: #ffffff;
+      border-radius: 16px;
+      padding: 14px;
+      border: 2px solid var(--border);
+      min-width: 184px;
+      min-height: 184px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .qr-frame svg { display: block; width: 156px; height: 156px; }
+    .pair-status {
+      font-family: ui-monospace, monospace;
+      font-size: 11px;
+      font-weight: 800;
+      color: var(--cyan);
+    }
+    .pair-steps {
+      width: 100%;
+      text-align: left;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 11px 13px;
+      font-size: 12px;
+      line-height: 1.55;
+      color: var(--muted);
+    }
+    .pair-steps strong { color: var(--text); }
+    .pair-actions {
+      width: 100%;
+      display: flex;
+      gap: 8px;
+      justify-content: center;
+    }
+    .connect-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 14px 16px;
+    }
+    .connect-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .connect-title {
+      font-family: ui-monospace, monospace;
+      font-size: 10px;
+      font-weight: 900;
+      letter-spacing: 0.09em;
+      color: var(--cyan);
+    }
+    .ws-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 10px;
+    }
+    .ws-url {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-family: ui-monospace, monospace;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .connect-hint {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 8px;
+      line-height: 1.45;
+    }
   </style>
 </head>
 <body>
-  <form class="card" method="post">
-    {% csrf_token %}
-    <input type="hidden" name="next" value="{{ next }}" />
-    <div class="brand">
-      <svg width="42" height="42" viewBox="0 0 128 128" fill="none">
-        <rect x="4" y="4" width="120" height="120" rx="28" fill="#FF6A2B"/>
-        <path d="M41 44C47.5 36.8 55.3 33 64 33C72.7 33 80.5 36.8 87 44" stroke="#0B1016" stroke-width="7.5" stroke-linecap="round"/>
-        <path d="M51 54.5C54.8 50.2 59.2 48 64 48C68.8 48 73.2 50.2 77 54.5" stroke="#0B1016" stroke-width="7.5" stroke-linecap="round"/>
-        <path d="M64 60L77.5 76.5L64 89L50.5 76.5L64 60Z" fill="#0B1016"/>
-        <path d="M46 82L59.5 94.5V106H25L46 82Z" fill="#0B1016"/>
-        <path d="M82 82L103 106H68.5V94.5L82 82Z" fill="#0B1016"/>
-      </svg>
-      <div>
-        <div class="title">{{ server_name }}</div>
-        <div class="sub">VOICE MESH RADIO · DJANGO AUTH</div>
+  <div class="shell">
+    <div class="card">
+      <div class="top-row">
+        <div class="brand">
+          <svg width="42" height="42" viewBox="0 0 128 128" fill="none" aria-hidden="true">
+            <rect x="4" y="4" width="120" height="120" rx="28" fill="#FF6A2B"/>
+            <path d="M41 44C47.5 36.8 55.3 33 64 33C72.7 33 80.5 36.8 87 44" stroke="#0B1016" stroke-width="7.5" stroke-linecap="round"/>
+            <path d="M51 54.5C54.8 50.2 59.2 48 64 48C68.8 48 73.2 50.2 77 54.5" stroke="#0B1016" stroke-width="7.5" stroke-linecap="round"/>
+            <path d="M64 60L77.5 76.5L64 89L50.5 76.5L64 60Z" fill="#0B1016"/>
+            <path d="M46 82L59.5 94.5V106H25L46 82Z" fill="#0B1016"/>
+            <path d="M82 82L103 106H68.5V94.5L82 82Z" fill="#0B1016"/>
+          </svg>
+          <div>
+            <div class="title">{{ server_name }}</div>
+            <div class="sub">VOICE MESH RADIO · BASE CONSOLE</div>
+          </div>
+        </div>
+        <button type="button" id="themeToggle" class="theme-btn">DAYLIGHT</button>
       </div>
-    </div>
 
-    <div class="owner">Server Owner: <strong>@{{ server_owner }}</strong> · Browser Client Auth</div>
+      <div class="status-strip">
+        <span class="pill">Owner: @{{ server_owner }}</span>
+        <span class="pill {% if opus_ready %}ok{% endif %}">Opus {% if opus_ready %}✓{% else %}…{% endif %}</span>
+        <span class="pill info">STT: {{ stt_status }}</span>
+        {% if rf_connected %}<span class="pill ok">T1000-E RF ✓</span>{% endif %}
+      </div>
 
-    {% if error %}<div class="err">{{ error }}</div>{% endif %}
+      {% if not register_mode %}
+      <div class="tabs" role="tablist">
+        <button type="button" id="tabPassword" class="tab-btn active" role="tab" aria-selected="true">
+          Sign In
+        </button>
+        <button type="button" id="tabPair" class="tab-btn" role="tab" aria-selected="false">
+          Pair With Phone
+        </button>
+      </div>
+      {% endif %}
 
-    <label for="id_username">Username</label>
-    <input id="id_username" name="username" type="text" autocomplete="username" required autofocus />
+      <div id="panePassword" class="pane active">
+        <form method="post">
+          {% csrf_token %}
+          <input type="hidden" name="next" value="{{ next }}" />
 
-    <label for="id_password">Password</label>
-    <input id="id_password" name="password" type="password" autocomplete="current-password" required />
+          {% if error %}<div class="err">{{ error }}</div>{% endif %}
 
-    <button type="submit">{% if register_mode %}CREATE ACCOUNT{% else %}SIGN IN TO CONSOLE{% endif %}</button>
+          <label for="id_username">Username</label>
+          <div class="field-wrap">
+            <input id="id_username" name="username" type="text" autocomplete="username" placeholder="Enter your username" required autofocus />
+          </div>
 
-    {% if allow_registration %}
-    <div class="foot">
-      {% if register_mode %}
-        Already have an account? <a href="/login/">Sign in</a>
-      {% else %}
-        Need an account? <a href="/register/">Register</a>
+          <label for="id_password">Password</label>
+          <div class="field-wrap">
+            <input id="id_password" name="password" type="password" autocomplete="{% if register_mode %}new-password{% else %}current-password{% endif %}" placeholder="Enter your password" required />
+            <button type="button" id="pwToggle" class="pw-toggle" aria-label="Show or hide password">SHOW</button>
+          </div>
+
+          <button type="submit" class="primary-btn">
+            {% if register_mode %}CREATE ACCOUNT{% else %}SIGN IN TO CONSOLE{% endif %}
+          </button>
+
+          {% if allow_registration %}
+          <div class="foot">
+            {% if register_mode %}
+              Already have an account? <a href="/login/">Sign in</a>
+            {% else %}
+              Need an account? <a href="/register/">Register</a>
+            {% endif %}
+          </div>
+          {% endif %}
+        </form>
+      </div>
+
+      {% if not register_mode %}
+      <div id="panePair" class="pane">
+        <div class="pair-box">
+          <div id="pairQrFrame" class="qr-frame">
+            <span style="font-size:12px;color:#475569;font-weight:700">Generating QR…</span>
+          </div>
+          <div id="pairStatus" class="pair-status">Ready to pair browser keypair</div>
+          <div class="pair-actions">
+            <button type="button" id="copyPairBtn" class="ghost-btn">Copy Pair Link</button>
+            <button type="button" id="refreshPairBtn" class="ghost-btn">New QR</button>
+          </div>
+          <div class="pair-steps">
+            <strong>1.</strong> Open <strong>Yodel</strong> on your phone.<br />
+            <strong>2.</strong> Open <strong>Crew Sync → Pair Browser</strong> and scan this QR.<br />
+            <strong>3.</strong> Your crew keys transfer E2E encrypted via X25519 — this server stays zero-knowledge.
+          </div>
+        </div>
+      </div>
       {% endif %}
     </div>
-    {% endif %}
-  </form>
+
+    <div class="connect-card">
+      <div class="connect-head">
+        <span class="connect-title">CONNECT YODEL MOBILE APP</span>
+        <span class="pill ok">ZERO-KNOWLEDGE</span>
+      </div>
+      <div class="ws-row">
+        <code id="wsUrlText" class="ws-url">{{ ws_url }}</code>
+        <button type="button" id="copyWsBtn" class="ghost-btn">Copy URL</button>
+      </div>
+      <div class="connect-hint">
+        Paste this uplink in <strong>Yodel Mobile → Gear → Servers</strong>, or sign in above and display a scannable Crew QR for teammates.
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+  <script>
+    (function () {
+      const root = document.documentElement;
+      const themeBtn = document.getElementById('themeToggle');
+      function syncThemeLabel() {
+        const isLight = root.classList.contains('daylight');
+        if (themeBtn) themeBtn.textContent = isLight ? 'OBSIDIAN' : 'DAYLIGHT';
+      }
+      syncThemeLabel();
+      if (themeBtn) {
+        themeBtn.addEventListener('click', function () {
+          root.classList.toggle('daylight');
+          try {
+            localStorage.setItem('yodel_base_theme', root.classList.contains('daylight') ? 'daylight' : 'dark');
+          } catch (_) {}
+          syncThemeLabel();
+        });
+      }
+
+      const pwInput = document.getElementById('id_password');
+      const pwToggle = document.getElementById('pwToggle');
+      if (pwInput && pwToggle) {
+        pwToggle.addEventListener('click', function () {
+          const showing = pwInput.type === 'text';
+          pwInput.type = showing ? 'password' : 'text';
+          pwToggle.textContent = showing ? 'SHOW' : 'HIDE';
+        });
+      }
+
+      const copyWsBtn = document.getElementById('copyWsBtn');
+      const wsUrlText = document.getElementById('wsUrlText');
+      if (copyWsBtn && wsUrlText) {
+        copyWsBtn.addEventListener('click', async function () {
+          try {
+            await navigator.clipboard.writeText(wsUrlText.textContent.trim());
+            copyWsBtn.textContent = 'Copied ✓';
+            setTimeout(() => (copyWsBtn.textContent = 'Copy URL'), 1800);
+          } catch (_) {
+            copyWsBtn.textContent = 'Select & Copy';
+          }
+        });
+      }
+
+      const tabPassword = document.getElementById('tabPassword');
+      const tabPair = document.getElementById('tabPair');
+      const panePassword = document.getElementById('panePassword');
+      const panePair = document.getElementById('panePair');
+      const pairQrFrame = document.getElementById('pairQrFrame');
+      const pairStatus = document.getElementById('pairStatus');
+      const copyPairBtn = document.getElementById('copyPairBtn');
+      const refreshPairBtn = document.getElementById('refreshPairBtn');
+
+      let activeSessionId = null;
+      let activeQrUri = '';
+      let pollTimer = null;
+      let countdownTimer = null;
+      let expiresAtMs = 0;
+
+      function randomHex32() {
+        const bytes = new Uint8Array(32);
+        crypto.getRandomValues(bytes);
+        return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+      }
+
+      function stopPairingTimers() {
+        if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+        if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null; }
+      }
+
+      function renderQr(uri) {
+        if (!pairQrFrame) return;
+        if (typeof window.qrcode === 'function') {
+          const qr = window.qrcode(0, 'M');
+          qr.addData(uri);
+          qr.make();
+          pairQrFrame.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 0 });
+        } else {
+          pairQrFrame.innerHTML =
+            '<div style="font-family:monospace;font-size:10px;color:#0b1016;word-break:break-all;max-width:160px">' +
+            uri.replace(/</g, '&lt;') +
+            '</div>';
+        }
+      }
+
+      async function startPairingSession() {
+        stopPairingTimers();
+        if (pairStatus) pairStatus.textContent = 'Creating ephemeral pairing session…';
+        try {
+          const res = await fetch('/api/pair/start', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              browserEd25519PubHex: randomHex32(),
+              browserX25519PubHex: randomHex32(),
+              label: 'Desktop Console',
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok || !data.qrUri) {
+            if (pairStatus) pairStatus.textContent = data.error || 'Could not start pairing session';
+            return;
+          }
+          activeSessionId = data.sessionId;
+          activeQrUri = data.qrUri;
+          expiresAtMs = Date.now() + (data.expiresInSec || 120) * 1000;
+          renderQr(activeQrUri);
+
+          countdownTimer = setInterval(function () {
+            const left = Math.max(0, Math.ceil((expiresAtMs - Date.now()) / 1000));
+            if (left <= 0) {
+              stopPairingTimers();
+              if (pairStatus) pairStatus.textContent = 'QR expired — click New QR to refresh';
+            } else if (pairStatus) {
+              pairStatus.textContent = 'Waiting for phone approval · ' + left + 's';
+            }
+          }, 1000);
+          if (pairStatus) pairStatus.textContent = 'Waiting for phone approval · ' + (data.expiresInSec || 120) + 's';
+
+          pollTimer = setInterval(async function () {
+            if (!activeSessionId) return;
+            try {
+              const pr = await fetch('/api/pair/status/' + encodeURIComponent(activeSessionId));
+              const pd = await pr.json();
+              if (pd.status === 'APPROVED' && pd.token) {
+                stopPairingTimers();
+                try {
+                  localStorage.setItem('yodel_paired_token', pd.token);
+                  localStorage.setItem('yodel_paired_cert', pd.deviceCertHex || '');
+                  localStorage.setItem('yodel_paired_bundle', pd.sealedCrewBundleB64 || '');
+                } catch (_) {}
+                if (pairStatus) pairStatus.textContent = 'Approved ✓ Redirecting…';
+                window.location.href = '/';
+              } else if (pd.status === 'EXPIRED' || pr.status === 410) {
+                stopPairingTimers();
+                if (pairStatus) pairStatus.textContent = 'QR expired — click New QR to refresh';
+              }
+            } catch (_) {}
+          }, 2500);
+        } catch (_) {
+          if (pairStatus) pairStatus.textContent = 'Network error starting pairing session';
+        }
+      }
+
+      function selectTab(which) {
+        if (!tabPassword || !tabPair || !panePassword || !panePair) return;
+        const isPair = which === 'pair';
+        tabPassword.classList.toggle('active', !isPair);
+        tabPair.classList.toggle('active', isPair);
+        tabPassword.setAttribute('aria-selected', String(!isPair));
+        tabPair.setAttribute('aria-selected', String(isPair));
+        panePassword.classList.toggle('active', !isPair);
+        panePair.classList.toggle('active', isPair);
+        if (isPair && !activeSessionId) {
+          startPairingSession();
+        } else if (!isPair) {
+          stopPairingTimers();
+        }
+      }
+
+      if (tabPassword && tabPair) {
+        tabPassword.addEventListener('click', () => selectTab('password'));
+        tabPair.addEventListener('click', () => selectTab('pair'));
+        const qs = new URLSearchParams(window.location.search);
+        if (qs.get('tab') === 'pair') selectTab('pair');
+      }
+      if (refreshPairBtn) refreshPairBtn.addEventListener('click', startPairingSession);
+      if (copyPairBtn) {
+        copyPairBtn.addEventListener('click', async function () {
+          if (!activeQrUri) return;
+          try {
+            await navigator.clipboard.writeText(activeQrUri);
+            copyPairBtn.textContent = 'Copied ✓';
+            setTimeout(() => (copyPairBtn.textContent = 'Copy Pair Link'), 1800);
+          } catch (_) {}
+        });
+      }
+    })();
+  </script>
 </body>
 </html>

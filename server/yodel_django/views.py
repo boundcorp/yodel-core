@@ -84,6 +84,29 @@ def console_view(request: HttpRequest) -> HttpResponse:
     return FileResponse(STATIC_INDEX.open("rb"), content_type="text/html; charset=utf-8")
 
 
+def _build_ws_url(request: HttpRequest) -> str:
+    scheme = "wss" if request.is_secure() else "ws"
+    host = request.get_host()
+    return f"{scheme}://{host}/ws"
+
+
+def _login_context(request: HttpRequest, cfg: ServerConfig, **extra) -> dict:
+    stats = _get_runtime_stats()
+    rf = RF_GATEWAY.status_dict()
+    ctx = {
+        "server_name": cfg.name,
+        "server_owner": cfg.owner.username if cfg.owner else "admin",
+        "allow_registration": cfg.allow_registration,
+        "ws_url": _build_ws_url(request),
+        "opus_ready": bool(stats.get("opus")),
+        "stt_status": str(stats.get("stt", "loading")),
+        "rf_connected": bool(rf.get("connected")),
+        "rf_enabled": bool(rf.get("enabled")),
+    }
+    ctx.update(extra)
+    return ctx
+
+
 @require_http_methods(["GET", "POST"])
 def login_view(request: HttpRequest) -> HttpResponse:
     cfg = _get_server_cfg()
@@ -106,13 +129,7 @@ def login_view(request: HttpRequest) -> HttpResponse:
     return render(
         request,
         "login.html",
-        {
-            "server_name": cfg.name,
-            "server_owner": cfg.owner.username if cfg.owner else "admin",
-            "allow_registration": cfg.allow_registration,
-            "error": error,
-            "next": next_url,
-        },
+        _login_context(request, cfg, error=error, next=next_url),
     )
 
 
@@ -137,14 +154,7 @@ def register_view(request: HttpRequest) -> HttpResponse:
     return render(
         request,
         "login.html",
-        {
-            "server_name": cfg.name,
-            "server_owner": cfg.owner.username if cfg.owner else "admin",
-            "register_mode": True,
-            "allow_registration": True,
-            "error": error,
-            "next": "/",
-        },
+        _login_context(request, cfg, register_mode=True, allow_registration=True, error=error, next="/"),
     )
 
 
@@ -179,6 +189,36 @@ def healthz_view(_request: HttpRequest) -> JsonResponse:
             },
             "rfGateway": RF_GATEWAY.status_dict(),
             **stats,
+        }
+    )
+
+
+def onboarding_status_view(request: HttpRequest) -> JsonResponse:
+    """Zero-secret server readiness & onboarding checklist for login, console, and self-host admins."""
+    cfg = _get_server_cfg()
+    stats = _get_runtime_stats()
+    rf = RF_GATEWAY.status_dict()
+    stt_status = str(stats.get("stt", "loading"))
+    return JsonResponse(
+        {
+            "ok": True,
+            "serverName": cfg.name,
+            "serverOwner": cfg.owner.username if cfg.owner else None,
+            "requireBrowserAuth": cfg.require_browser_auth,
+            "allowRegistration": cfg.allow_registration,
+            "allowPublicCrews": cfg.allow_public_crews,
+            "wsUrl": _build_ws_url(request),
+            "pairSupported": True,
+            "checklist": {
+                "ownerConfigured": cfg.owner is not None,
+                "opusReady": bool(stats.get("opus")),
+                "sttReady": stt_status.startswith("ready"),
+                "sttStatus": stt_status,
+                "rfGatewayEnabled": bool(rf.get("enabled")),
+                "rfGatewayConnected": bool(rf.get("connected")),
+                "backgroundSttInvitedCrews": BACKGROUND_STT.active_topic_count,
+                "publicCrewsCount": Crew.objects.filter(is_public=True).count(),
+            },
         }
     )
 

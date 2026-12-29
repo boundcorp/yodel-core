@@ -3,7 +3,7 @@
 > Durable working memory for hourly self-managed development, verification, and iteration across `yodel-chat/yodel-core` (public open-source core) and `boundcorp/yodel` (private mobile Play Store/App Store + SaaS cloud). Updated at the end of every verified tick.
 
 ## Current Health Snapshot
-- **Active Autonomous Grind Watch:** Watch #4 (`task-5882`, hourly `15 * * * *`, **App & Server Onboarding UI+UX**, Ticks 2–24 remaining of 24h window; Tick 1/24 complete — **Zero-Signup 3-Step Mobile Onboarding Wizard (`onboarding.tsx`) + Native Android/iOS `onboardingCompleted` Persistence + Consumer-Grade Home Empty State** shipped & live-verified on fresh-install headless `MeditatePixel` + **19/19** mobile TS + **45/45** Android JUnit + **17/17** Django + **25/25** C++17 tests!)
+- **Active Autonomous Grind Watch:** Watch #4 (`task-5882`, hourly `15 * * * *`, **App & Server Onboarding UI+UX**, Ticks 3–24 remaining of 24h window; Ticks 1–2 complete — **Yodel Base Login + Live Phone QR Pairing (`login.html`) + `/api/onboarding` Readiness Endpoint** shipped & live-deployed to `https://base.yodelchat.com/` + **19/19** Django + **19/19** mobile TS + **45/45** Android JUnit + **25/25** C++17 tests!)
 - **Repos:**
   - `yodel-chat/yodel-core` (PUBLIC, GitHub Pages live at `https://yodel-chat.github.io/yodel-core/`): Phase 0A (T1000-E hardware bring-up: **15/15** C++17 host tests + both ARM `tracker_t1000e` S140 v7.3.0 `.uf2` images at `base=0x27000`) + Phase 0B (Pebble SDK 3/4 `messageKeys` array `10000..10005`, `wscript`, `APP_MSG_BUSY` `CMD_PTT_UP` retry queue, deduped `"RX:"`/`"PIN:"` vibes, `TUPLE_CSTRING`/`INT` checks, `PBL_ROUND` layout, UTF-8 safe copy — rect & round C11 sims PASS) + 3-slide interactive Hero topology slider live!
   - `boundcorp/yodel` (PRIVATE): `mobile/` Expo React Native + Kotlin/C++/Swift app + deferred SaaS Django backend (`21/21` Android JUnit incl. Pebble multi-byte UTF-8 truncation <=256 B budget, `12/12` emulator UX tour).
@@ -72,6 +72,9 @@
 
 ## Visual UX Critique Log
 *(Every UI tick inspects captured screenshots via multimodal vision and logs real layout/contrast/ergonomics issues here to fix in the next tick.)*
+
+- **2026-12-29 (Watch #4 Tick 2 Visual Check — Live Yodel Base Login & Phone QR Pairing Onboarding):**
+  - `w4_tick2_server_login/login_dark.png`, `login_pair_dark.png`, `login_daylight.png`, `login_mobile.png`: Visually verified live `https://base.yodelchat.com/login/` across Obsidian Dark, Daylight (`?theme=daylight`), and `390px` Mobile viewports — crisp brandmark, live status pills (`Owner`, `Opus ✓`, `STT: ready:small.en`), working `Sign In | Pair With Phone` tabs, live `/api/pair/start` SVG QR + 120s countdown (`Waiting for phone approval · 117s`), and `CONNECT YODEL MOBILE APP` card with `wss://base.yodelchat.com/ws` copy button. Zero contrast or overflow defects.
 
 - **2026-12-29 (Watch #4 Tick 1 Visual Check — Zero-Signup 3-Step Mobile Onboarding Wizard):**
   - `w4_tick1_onboarding/01_step1_callsign.png`, `02_step2_create_crew.png`, `02b_step2_join_link.png`, `03_step3_ready.png`, `04_home_first_run.png`: Verified fresh-install (`pm clear`) cold launch auto-opens Step 1 (`Zero signup. Encrypted off-grid radio.`), displays on-device Ed25519 fingerprint, generates 25-char high-entropy AES-256-GCM Crew Key on Step 2 (with `JOIN WITH LINK / QR` mode), shows personalized `SETUP SUMMARY` (`Callsign: MAYA`) on Step 3, lands on the clean `Ready on #MAIN` empty-state card (`INVITE CREW` + `SETUP GUIDE`), and never re-opens onboarding on subsequent launches. Caught & fixed Step 1 off-center `CONTINUE →` spacer so the Step 1 CTA spans full width cleanly.

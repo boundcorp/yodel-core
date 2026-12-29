@@ -767,3 +767,40 @@ class WsSecurityAndOriginTests(TestCase):
         self.assertEqual(safe_decode_photo_base64(valid_b64), b"yodel-img-bytes")
         self.assertIsNone(safe_decode_photo_base64("!!!not-base64!!!"))
         self.assertIsNone(safe_decode_photo_base64("A" * (MAX_PHOTO_BASE64_CHARS + 4)))
+
+
+class OnboardingAndLoginUiTests(TestCase):
+    def test_api_onboarding_readiness_payload_and_ws_url(self):
+        client = Client()
+        resp = client.get("/api/onboarding")
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertTrue(body["ok"])
+        self.assertTrue(body["pairSupported"])
+        self.assertTrue(body["wsUrl"].endswith("/ws"))
+        self.assertIn("checklist", body)
+        for key in (
+            "ownerConfigured",
+            "opusReady",
+            "sttReady",
+            "sttStatus",
+            "rfGatewayEnabled",
+            "rfGatewayConnected",
+            "backgroundSttInvitedCrews",
+            "publicCrewsCount",
+        ):
+            self.assertIn(key, body["checklist"])
+        # Ensure zero sensitive fields leak on public readiness endpoint
+        raw_text = resp.content.decode("utf-8").lower()
+        self.assertNotIn("secret", raw_text)
+        self.assertNotIn("password", raw_text)
+
+    def test_login_page_renders_pair_with_phone_tab_and_daylight_toggle(self):
+        client = Client()
+        resp = client.get("/login/")
+        self.assertEqual(resp.status_code, 200)
+        html = resp.content.decode("utf-8")
+        self.assertIn("Pair With Phone", html)
+        self.assertIn("/api/pair/start", html)
+        self.assertIn("DAYLIGHT", html)
+        self.assertIn("CONNECT YODEL MOBILE APP", html)
