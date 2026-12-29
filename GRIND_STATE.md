@@ -3,7 +3,7 @@
 > Durable working memory for hourly self-managed development, verification, and iteration across `yodel-chat/yodel-core` (public open-source core) and `boundcorp/yodel` (private mobile Play Store/App Store + SaaS cloud). Updated at the end of every verified tick.
 
 ## Current Health Snapshot
-- **Active Autonomous Grind Watch:** Watch #3 (`task-3987`, hourly `0 * * * *`, Ticks 22–24 remaining of 24h window; Ticks 1–21 complete — **Yodel Base ASGI WebSocket Security Hardening (CSWSH `Origin` guard, 4 KiB `/ws` packet & Wire v2/v3 header cap, safe JSON/photo pre-decode caps)** shipped & deployed live to `https://base.yodelchat.com/` + **17/17** Django + **25/25** C++17 + **45/45** Android JUnit + **15/15** mobile TS tests!)
+- **Active Autonomous Grind Watch:** Watch #4 (`task-5882`, hourly `15 * * * *`, **App & Server Onboarding UI+UX**, Ticks 2–24 remaining of 24h window; Tick 1/24 complete — **Zero-Signup 3-Step Mobile Onboarding Wizard (`onboarding.tsx`) + Native Android/iOS `onboardingCompleted` Persistence + Consumer-Grade Home Empty State** shipped & live-verified on fresh-install headless `MeditatePixel` + **19/19** mobile TS + **45/45** Android JUnit + **17/17** Django + **25/25** C++17 tests!)
 - **Repos:**
   - `yodel-chat/yodel-core` (PUBLIC, GitHub Pages live at `https://yodel-chat.github.io/yodel-core/`): Phase 0A (T1000-E hardware bring-up: **15/15** C++17 host tests + both ARM `tracker_t1000e` S140 v7.3.0 `.uf2` images at `base=0x27000`) + Phase 0B (Pebble SDK 3/4 `messageKeys` array `10000..10005`, `wscript`, `APP_MSG_BUSY` `CMD_PTT_UP` retry queue, deduped `"RX:"`/`"PIN:"` vibes, `TUPLE_CSTRING`/`INT` checks, `PBL_ROUND` layout, UTF-8 safe copy — rect & round C11 sims PASS) + 3-slide interactive Hero topology slider live!
   - `boundcorp/yodel` (PRIVATE): `mobile/` Expo React Native + Kotlin/C++/Swift app + deferred SaaS Django backend (`21/21` Android JUnit incl. Pebble multi-byte UTF-8 truncation <=256 B budget, `12/12` emulator UX tour).
@@ -12,7 +12,7 @@
 - **T1000-E ARM nRF52840 Firmware (`pio run -e t1000e -e t1000e_relay`):** PASS (`tracker_t1000e` S140 v7.3.0: `yodel-t1000e.uf2` 636 blocks `base=0x27000`, `yodel-t1000e_relay.uf2` 365 blocks `base=0x27000`, Auto `SF7/500k` + `500 ms` CAD-scanned `SF10/250k` fallback + CRC-8/`tsMs` `YRX2` bridge, `YODEL_ENABLE_RELAY=0` on crew pucks)
 - **Pebble Watchapp Schema & Host C Sim (`gcc -Wall -Wextra -Werror`, rect + `-DPBL_ROUND`):** PASS (`messageKeys=6 array @ 10000..10005`, `inbox=256B, cmds=9, vibes=3/3, busy-retry=ok, utf8-safe=ok`)
 - **Frontend Open-Source Protocol & Docs Site (`frontend/`):** `tsc -b && vite build` PASS (verified `'/'` & `'/yodel/'` bases + live at `https://yodel-chat.github.io/yodel-core/`)
-- **Mobile (`boundcorp/yodel/mobile`):** `tsc --noEmit` PASS, `15/15` TS unit tests (`6/6` `app.config.test.ts` + `4/4` `offlineTileCache.test.ts` + `5/5` `crewInviteLink.test.ts`) PASS, `11/11` `check-eas-build.test.cjs` PASS, `Mobile EAS Build (production/all/plan)` GREEN (`1m55s`), **`45/45` Android JUnit PASS**, `:app:assembleDebug` PASS (bundled `melspectrogram.onnx` + `embedding_model.onnx` + `onnxruntime-android:1.20.0`), **Q6-B iOS Swift Native Module (7 files, 57/57 APIs, 10/10 packet types)** PASS.
+- **Mobile (`boundcorp/yodel/mobile`):** `tsc --noEmit` PASS, `19/19` TS unit tests (`6/6` `app.config.test.ts` + `4/4` `offlineTileCache.test.ts` + `5/5` `crewInviteLink.test.ts` + `4/4` `onboarding.test.ts`) PASS, `11/11` `check-eas-build.test.cjs` PASS, `Mobile EAS Build (production/all/plan)` GREEN (`1m55s`), **`45/45` Android JUnit PASS**, `:app:assembleDebug` PASS (bundled `melspectrogram.onnx` + `embedding_model.onnx` + `onnxruntime-android:1.20.0`), **Q6-B iOS Swift Native Module (7 files, 58/58 APIs, 10/10 packet types)** PASS.
 - **Penpot Design Source (`2a7cad2c`):** `Yodel · Mobile Design System & UI Sketches` (`284f5621-b46f-8008-8009-29820920178e`, `r14`, synced & approved Q1-A)
 
 ---
@@ -72,6 +72,9 @@
 
 ## Visual UX Critique Log
 *(Every UI tick inspects captured screenshots via multimodal vision and logs real layout/contrast/ergonomics issues here to fix in the next tick.)*
+
+- **2026-12-29 (Watch #4 Tick 1 Visual Check — Zero-Signup 3-Step Mobile Onboarding Wizard):**
+  - `w4_tick1_onboarding/01_step1_callsign.png`, `02_step2_create_crew.png`, `02b_step2_join_link.png`, `03_step3_ready.png`, `04_home_first_run.png`: Verified fresh-install (`pm clear`) cold launch auto-opens Step 1 (`Zero signup. Encrypted off-grid radio.`), displays on-device Ed25519 fingerprint, generates 25-char high-entropy AES-256-GCM Crew Key on Step 2 (with `JOIN WITH LINK / QR` mode), shows personalized `SETUP SUMMARY` (`Callsign: MAYA`) on Step 3, lands on the clean `Ready on #MAIN` empty-state card (`INVITE CREW` + `SETUP GUIDE`), and never re-opens onboarding on subsequent launches. Caught & fixed Step 1 off-center `CONTINUE →` spacer so the Step 1 CTA spans full width cleanly.
 
 - **2026-12-29 (Watch #3 Tick 20 Visual Check — Dark / Daylight / `390px` Mobile Chrome Audit across `/protocol`, `/docs`, `/build`, `/device`):**
   - `frontend_audit_t20/protocol_mobile.png` → `frontend_audit_t20_v2/protocol_mobile.png`: Caught & fixed squished 4-char columns on `390px` mobile in both `ProtocolPage.tsx` tables by adding `min-w-[640px]` inside `overflow-x-auto`.
