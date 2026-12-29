@@ -22,7 +22,7 @@ export function ProtocolPage() {
       <section className="rounded-2xl border border-[var(--yodel-border)] bg-[var(--yodel-surface)] p-6">
         <h2 className="text-lg font-extrabold">1. US915 LoRa Profiles</h2>
         <div className="mt-4 overflow-x-auto">
-          <table className="w-full text-left text-sm">
+          <table className="w-full min-w-[640px] text-left text-sm">
             <thead className="border-b border-[var(--yodel-border)] text-xs text-[var(--yodel-text-secondary)] uppercase">
               <tr>
                 <th className="py-2 pr-4">Profile</th>
@@ -165,7 +165,7 @@ export function ProtocolPage() {
           frames, VoIP + In-Band FEC + DTX) under synthetic 25–35 mph turbulent wind gusts.
         </p>
         <div className="mt-4 overflow-x-auto">
-          <table className="w-full text-left text-sm">
+          <table className="w-full min-w-[640px] text-left text-sm">
             <thead className="border-b border-[var(--yodel-border)] text-xs text-[var(--yodel-text-secondary)] uppercase">
               <tr>
                 <th className="py-2 pr-4">Scenario / Profile</th>

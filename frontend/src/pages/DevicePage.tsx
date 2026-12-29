@@ -34,7 +34,7 @@ const ROADMAP = [
     active: true,
     title: 'Rev 0 Architecture & Reference Harness',
     detail:
-      'Open-source Protocol v2, Android libopus + RNNoise DSP stack, T1000-E .uf2 firmware, and real-world boom-mic / wind-rejection benchmarking on off-the-shelf speaker harnesses.',
+      'Open-source Protocol v2/v3, iOS & Android libopus + RNNoise DSP stack, T1000-E .uf2 firmware, and real-world boom-mic / wind-rejection benchmarking on off-the-shelf speaker harnesses.',
   },
   {
     phase: 'PHASE 2 · NEXT',
@@ -86,7 +86,7 @@ export function DevicePage() {
                 to="/protocol"
                 className="rounded-xl border border-[var(--yodel-border)] bg-[var(--yodel-panel)] px-5 py-3 text-sm font-extrabold text-[var(--yodel-text)] transition hover:border-[var(--yodel-beacon)]"
               >
-                INSPECT WIRE PROTOCOL v2
+                INSPECT WIRE PROTOCOL v2/v3
               </Link>
             </div>
           </div>

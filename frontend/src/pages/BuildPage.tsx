@@ -187,7 +187,7 @@ pio run -e t1000e
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-lg font-extrabold">Step 3 · Install the Yodel App</h2>
               <span className="rounded-full border border-[var(--yodel-border)] bg-[var(--yodel-bg)] px-2.5 py-0.5 font-mono text-[10px] font-black text-[var(--yodel-text-secondary)]">
-                COMING SOON
+                BETA · TESTFLIGHT & PLAY
               </span>
             </div>
             <p className="mt-2 text-xs leading-relaxed text-[var(--yodel-text-secondary)]">

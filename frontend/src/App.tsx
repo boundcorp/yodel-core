@@ -126,7 +126,7 @@ export default function App() {
               Docs
             </Link>
             <Link to="/protocol" className="hover:text-[var(--yodel-text)]">
-              Protocol v2
+              Protocol v2/v3
             </Link>
             <Link to="/device" className="text-[var(--yodel-beacon)] hover:underline">
               Yodel Pod (Coming Soon)

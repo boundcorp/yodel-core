@@ -133,7 +133,7 @@ export function CrewQrBuilder() {
             <code className="rounded bg-[var(--yodel-panel)] px-1.5 py-0.5 font-mono text-[0.9em] text-[var(--yodel-text)]">
               yodel://crew/v1
             </code>{' '}
-            QR code right in your browser. Point any Android camera with Yodel installed to import
+            QR code right in your browser. Point any iOS or Android camera with Yodel installed to import
             the shared AES-256-GCM crew key, channels, RF profile, and wake rules instantly.
           </p>
         </div>

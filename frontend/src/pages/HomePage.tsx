@@ -42,7 +42,7 @@ export function HomePage({ daylight }: { daylight: boolean }) {
         <div className="flex flex-col gap-8 md:flex-row md:items-center md:justify-between">
           <div className="max-w-2xl space-y-5">
             <div className="inline-flex items-center gap-2 rounded-full border border-[var(--yodel-beacon)]/40 bg-[var(--yodel-beacon)]/10 px-3 py-1 text-xs font-extrabold tracking-widest text-[var(--yodel-beacon)] uppercase">
-              Open-Source Voice Mesh Radio · Protocol v2
+              Open-Source Voice Mesh Radio · Protocol v2/v3
             </div>
             <h1 className="text-4xl font-black tracking-tight md:text-5xl">
               Realtime voice mesh, async fallback.

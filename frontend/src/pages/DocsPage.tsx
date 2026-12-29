@@ -101,7 +101,7 @@ export function DocsPage() {
               to="/protocol"
               className="rounded-lg border border-[var(--yodel-border)] bg-[var(--yodel-surface)] px-3.5 py-2 text-xs font-extrabold text-[var(--yodel-text)] hover:border-[var(--yodel-repaired)]"
             >
-              PROTOCOL v2 SPEC →
+              PROTOCOL v2/v3 SPEC →
             </Link>
           </div>
         </div>

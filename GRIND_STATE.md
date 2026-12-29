@@ -3,7 +3,7 @@
 > Durable working memory for hourly self-managed development, verification, and iteration across `yodel-chat/yodel-core` (public open-source core) and `boundcorp/yodel` (private mobile Play Store/App Store + SaaS cloud). Updated at the end of every verified tick.
 
 ## Current Health Snapshot
-- **Active Autonomous Grind Watch:** Watch #3 (`task-3987`, hourly `0 * * * *`, Ticks 20–24 remaining of 24h window; Ticks 1–19 complete — **14/14 Modernized Headless Android E2E Regression Suite (`scripts/ux_tour.py`) + Settings Power-Glyph Fix + CI Brand Lint Fix** shipped & verified + **45/45** Android JUnit + **15/15** mobile TS + **13/13** Django + **25/25** C++17 firmware tests!)
+- **Active Autonomous Grind Watch:** Watch #3 (`task-3987`, hourly `0 * * * *`, Ticks 21–24 remaining of 24h window; Ticks 1–20 complete — **Full Dark/Daylight/Mobile Headless Chrome Visual QA across `/protocol`, `/docs`, `/build`, and `/device`** + mobile table `min-w-[640px]` fix + Protocol `v2/v3` & Beta TestFlight/Play parity shipped!)
 - **Repos:**
   - `yodel-chat/yodel-core` (PUBLIC, GitHub Pages live at `https://yodel-chat.github.io/yodel-core/`): Phase 0A (T1000-E hardware bring-up: **15/15** C++17 host tests + both ARM `tracker_t1000e` S140 v7.3.0 `.uf2` images at `base=0x27000`) + Phase 0B (Pebble SDK 3/4 `messageKeys` array `10000..10005`, `wscript`, `APP_MSG_BUSY` `CMD_PTT_UP` retry queue, deduped `"RX:"`/`"PIN:"` vibes, `TUPLE_CSTRING`/`INT` checks, `PBL_ROUND` layout, UTF-8 safe copy — rect & round C11 sims PASS) + 3-slide interactive Hero topology slider live!
   - `boundcorp/yodel` (PRIVATE): `mobile/` Expo React Native + Kotlin/C++/Swift app + deferred SaaS Django backend (`21/21` Android JUnit incl. Pebble multi-byte UTF-8 truncation <=256 B budget, `12/12` emulator UX tour).
@@ -72,6 +72,10 @@
 
 ## Visual UX Critique Log
 *(Every UI tick inspects captured screenshots via multimodal vision and logs real layout/contrast/ergonomics issues here to fix in the next tick.)*
+
+- **2026-12-29 (Watch #3 Tick 20 Visual Check — Dark / Daylight / `390px` Mobile Chrome Audit across `/protocol`, `/docs`, `/build`, `/device`):**
+  - `frontend_audit_t20/protocol_mobile.png` → `frontend_audit_t20_v2/protocol_mobile.png`: Caught & fixed squished 4-char columns on `390px` mobile in both `ProtocolPage.tsx` tables by adding `min-w-[640px]` inside `overflow-x-auto`.
+  - `frontend_audit_t20_v2/build_dark.png`, `device_daylight.png`: Unified all Protocol labels across `HomePage`, `DocsPage`, `DevicePage`, and `App` footer to `Protocol v2/v3`, updated `/build` Step 3 badge to `BETA · TESTFLIGHT & PLAY`, and updated `CrewQrBuilder` & `DevicePage` copy to reflect both iOS and Android support. Zero contrast/layout defects across all 12 Dark/Daylight/Mobile captures.
 
 - **2026-12-29 (Watch #3 Tick 19 Visual Check — Modernized 14/14 `scripts/ux_tour.py` Regression Run):**
   - `ux_tour_tick19/03_settings_debug.png`: Caught & fixed a missing-glyph tofu box (`⏻`) on Android Roboto inside the `DISCONNECT & CLOSE YODEL` button in `settings.tsx`; verified collapsible `Developer & Debug Pane` live telemetry box renders crisply with `android layout --no-idle`.
