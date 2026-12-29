@@ -38,8 +38,10 @@ from django.core.asgi import get_asgi_application
 from django.core.management import call_command
 from django.http import parse_cookie
 
+from yodel_django.background_stt import BACKGROUND_STT
 from yodel_django.config_loader import sync_toml_to_db
 from yodel_django.models import Crew, ServerConfig
+from yodel_django.views import _get_bot_identity
 
 # Ensure DB schema + yodel-base.toml config reconciliation run cleanly at boot
 call_command("migrate", verbosity=0)
@@ -52,6 +54,17 @@ import yodel_base  # noqa: E402
 yodel_base.SERVER_NAME = SERVER_CFG.name
 yodel_base.STT.model_name = SERVER_CFG.stt_model
 yodel_base.STT.preload()
+
+BACKGROUND_STT.configure_runtime(
+    new_decoder=yodel_base.OPUS.new_decoder,
+    decode_60ms=yodel_base.OPUS.decode_60ms,
+    destroy_decoder=yodel_base.OPUS.destroy_decoder,
+    transcribe_pcm48k=yodel_base.STT.transcribe_pcm48k,
+    broadcast_wire=lambda topic, wire: yodel_base.BROKER.broadcast_wire(topic, wire),
+)
+yodel_base.BROKER.add_wire_observer(BACKGROUND_STT.on_wire_packet)
+_bg_synced = BACKGROUND_STT.sync_from_django_db(_get_bot_identity())
+print(f"[yodel-base] phone-only background STT ready ({_bg_synced} invited crew(s); blind by default)", flush=True)
 
 django_http_app = get_asgi_application()
 

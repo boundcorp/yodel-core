@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import os
+import struct
 import tempfile
 from pathlib import Path
 
@@ -14,6 +16,18 @@ from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 from django.test import Client, TestCase, override_settings
 
 from . import views
+from .background_stt import (
+    BACKGROUND_STT,
+    CODEC_OPUS_8K,
+    TYPE_CLIP_END,
+    TYPE_CLIP_FRAME,
+    TYPE_CLIP_TRANSCRIPT,
+    BackgroundSttBot,
+    compute_crew_topic_hex,
+    derive_room_key_v2,
+    open_with_room_key,
+    seal_with_room_key,
+)
 from .identity_v3 import (
     DEVICE_CERT_BYTES,
     DeviceCert,
@@ -33,6 +47,7 @@ class AuthAndIdentityV3Tests(TestCase):
         self._tmpdir = tempfile.TemporaryDirectory()
         self.data_dir = Path(self._tmpdir.name)
         views._BOT_IDENTITY = None
+        BACKGROUND_STT.reset_all()
         self.override = override_settings(DATA_DIR=self.data_dir)
         self.override.enable()
         self.client = Client()
@@ -41,6 +56,7 @@ class AuthAndIdentityV3Tests(TestCase):
     def tearDown(self):
         self.override.disable()
         views._BOT_IDENTITY = None
+        BACKGROUND_STT.reset_all()
         self._tmpdir.cleanup()
 
     def _ed25519_login(self, user_priv: Ed25519PrivateKey, device_priv: Ed25519PrivateKey, device_id: int, handle: str = ""):
@@ -296,3 +312,199 @@ class AuthAndIdentityV3Tests(TestCase):
             HTTP_AUTHORIZATION=f"Bearer {r_mem_auth.json()['token']}",
         )
         self.assertEqual(r_evil.status_code, 403)
+
+
+class PhoneOnlyBackgroundSttTests(TestCase):
+    """Tests for Zero-Knowledge Blind-by-Default Phone-Only Background STT (Watch #3 Tick 11)."""
+
+    def setUp(self):
+        self._tmpdir = tempfile.TemporaryDirectory()
+        self.data_dir = Path(self._tmpdir.name)
+        views._BOT_IDENTITY = None
+        BACKGROUND_STT.reset_all()
+        self.override = override_settings(DATA_DIR=self.data_dir)
+        self.override.enable()
+        self.client = Client()
+        self.crew = Crew.objects.create(slug="summit-crew", name="Summit Crew", passphrase="alpha-pass-2026")
+
+    def tearDown(self):
+        self.override.disable()
+        views._BOT_IDENTITY = None
+        BACKGROUND_STT.reset_all()
+        self._tmpdir.cleanup()
+
+    def _invite_or_revoke_bot(self, owner_root: Ed25519PrivateKey, owner_dev: Ed25519PrivateKey, epoch: int, invite: bool):
+        cert = DeviceCert.issue(owner_root, _pub_bytes(owner_dev), 0x3301)
+        ch = self.client.post(
+            "/api/auth/challenge",
+            data=json.dumps({"deviceCertHex": cert.to_bytes().hex()}),
+            content_type="application/json",
+        ).json()
+        tok = self.client.post(
+            "/api/auth/verify",
+            data=json.dumps({"challengeId": ch["challengeId"], "signatureHex": owner_dev.sign(bytes.fromhex(ch["nonceHex"])).hex()}),
+            content_type="application/json",
+        ).json()["token"]
+        bot = self.client.get("/api/server").json()["botIdentity"]
+        members = [{"userPubHex": _pub_bytes(owner_root).hex(), "callsign": "OWNER", "role": "OWNER"}]
+        revoked = []
+        sealed = {}
+        if invite:
+            members.append({"userPubHex": bot["ed25519PubHex"], "callsign": bot["label"], "role": "BOT_STT"})
+            sealed[bot["x25519PubHex"]] = base64.b64encode(
+                seal_x25519_box(bytes.fromhex(bot["x25519PubHex"]), os.urandom(32))
+            ).decode("ascii")
+        else:
+            revoked.append(bot["ed25519PubHex"])
+        roster = {
+            "crewSlug": self.crew.slug,
+            "keyEpoch": epoch,
+            "ownerPubHex": _pub_bytes(owner_root).hex(),
+            "members": members,
+            "revoked": revoked,
+        }
+        sig = owner_root.sign(canonical_roster_bytes(roster)).hex()
+        return self.client.post(
+            f"/api/crews/{self.crew.slug}/roster",
+            data=json.dumps({"roster": roster, "ownerSignatureHex": sig, "sealedEpochKeys": sealed}),
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {tok}",
+        )
+
+    def _make_voice_packets(self, passphrase: str, room_id: int = 101, sender_id: int = 0x1234, clip_id: int = 77):
+        rkey = derive_room_key_v2(passphrase, room_id)
+        pkts = []
+        for idx in range(4):
+            pl = struct.pack(">BHB", CODEC_OPUS_8K, idx, 0) + bytes([0x48, idx, 0x11, 0x22])
+            pkts.append(seal_with_room_key(rkey, TYPE_CLIP_FRAME, room_id, sender_id, clip_id, pl, salt=10 + idx))
+        end_pl = struct.pack(">BHH", CODEC_OPUS_8K, 4, 240)
+        pkts.append(seal_with_room_key(rkey, TYPE_CLIP_END, room_id, sender_id, clip_id, end_pl, salt=99))
+        return rkey, pkts
+
+    def test_blind_by_default_never_decrypts_uninvited_topic(self):
+        bot = BackgroundSttBot(grace_sec=0.02)
+        stt_calls = []
+        broadcasts = []
+
+        async def _bcast(topic: str, wire: bytes):
+            broadcasts.append((topic, wire))
+
+        bot.configure_runtime(
+            new_decoder=lambda: object(),
+            decode_60ms=lambda _d, _b: b"\x01\x00" * 2880,
+            destroy_decoder=lambda _d: None,
+            transcribe_pcm48k=lambda pcm: (stt_calls.append(len(pcm)), {"unclear": False, "text": "hello", "wireText": "hello"})[1],
+            broadcast_wire=_bcast,
+        )
+        topic = compute_crew_topic_hex("secret-uninvited")
+        _, pkts = self._make_voice_packets("secret-uninvited")
+
+        async def _run():
+            for p in pkts:
+                await bot.on_wire_packet(topic, p)
+            await asyncio.sleep(0.06)
+
+        asyncio.run(_run())
+        self.assertEqual(len(stt_calls), 0)
+        self.assertEqual(len(broadcasts), 0)
+        self.assertEqual(bot.blind_packets_ignored, len(pkts))
+
+    def test_phone_only_background_stt_broadcasts_when_invited_via_roster(self):
+        owner_root = Ed25519PrivateKey.generate()
+        owner_dev = Ed25519PrivateKey.generate()
+        resp = self._invite_or_revoke_bot(owner_root, owner_dev, epoch=1, invite=True)
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.assertTrue(resp.json()["botSttInvited"])
+        self.assertTrue(resp.json()["botSttActive"])
+
+        topic = compute_crew_topic_hex(self.crew.passphrase)
+        self.assertTrue(BACKGROUND_STT.is_topic_active(topic))
+
+        destroyed = []
+        broadcasts = []
+
+        async def _bcast(t: str, wire: bytes):
+            broadcasts.append((t, wire))
+
+        BACKGROUND_STT.grace_sec = 0.02
+        BACKGROUND_STT.configure_runtime(
+            new_decoder=lambda: "dec-token",
+            decode_60ms=lambda _d, _b: b"\x10\x00" * 2880,
+            destroy_decoder=lambda d: destroyed.append(d),
+            transcribe_pcm48k=lambda _pcm: {"unclear": False, "confidence": 92, "text": "Meet at north gate", "wireText": "Meet at north gate"},
+            broadcast_wire=_bcast,
+        )
+
+        rkey, pkts = self._make_voice_packets(self.crew.passphrase, room_id=101, sender_id=0x2244, clip_id=505)
+
+        async def _run():
+            for p in pkts:
+                await BACKGROUND_STT.on_wire_packet(topic, p)
+            await asyncio.sleep(0.12)
+
+        asyncio.run(_run())
+        self.assertEqual(BACKGROUND_STT.clips_transcribed, 1)
+        self.assertEqual(len(destroyed), 1)
+        self.assertEqual(len(broadcasts), 2)  # 2x resilient CLIP_TRANSCRIPT
+        for b_topic, b_wire in broadcasts:
+            self.assertEqual(b_topic, topic)
+            opened = open_with_room_key(rkey, b_wire)
+            self.assertIsNotNone(opened)
+            hdr, pt = opened
+            self.assertEqual(hdr["type"], TYPE_CLIP_TRANSCRIPT)
+            self.assertEqual(hdr["room_id"], 101)
+            self.assertEqual(hdr["sender_id"], 0x2244)
+            self.assertEqual(hdr["clip_id"], 505)
+            # High-bit nonce salt prevents AES-GCM nonce collision with sender's counter
+            self.assertTrue((hdr["salt"] & 0x80000000) != 0)
+            tlen = pt[0]
+            self.assertEqual(pt[1 : 1 + tlen].decode("utf-8"), "Meet at north gate")
+
+    def test_background_stt_skips_when_phone_sends_own_transcript(self):
+        bot = BackgroundSttBot(grace_sec=0.05)
+        topic = bot.register_crew("summit-crew", key_epoch=1, passphrase=self.crew.passphrase)
+        stt_calls = []
+        broadcasts = []
+
+        async def _bcast(t: str, w: bytes):
+            broadcasts.append((t, w))
+
+        bot.configure_runtime(
+            new_decoder=lambda: object(),
+            decode_60ms=lambda _d, _b: b"\x10\x00" * 2880,
+            destroy_decoder=lambda _d: None,
+            transcribe_pcm48k=lambda _pcm: (stt_calls.append(1), {"unclear": False, "wireText": "duplicate"})[1],
+            broadcast_wire=_bcast,
+        )
+        rkey, pkts = self._make_voice_packets(self.crew.passphrase, room_id=101, sender_id=0x2244, clip_id=808)
+        phone_txt = b"Phone already captioned this"
+        phone_tr_wire = seal_with_room_key(
+            rkey, TYPE_CLIP_TRANSCRIPT, 101, 0x2244, 808, struct.pack(">B", len(phone_txt)) + phone_txt, salt=150
+        )
+
+        async def _run():
+            for p in pkts:
+                await bot.on_wire_packet(topic, p)
+            await asyncio.sleep(0.01)
+            await bot.on_wire_packet(topic, phone_tr_wire)
+            await asyncio.sleep(0.08)
+
+        asyncio.run(_run())
+        self.assertEqual(len(stt_calls), 0)
+        self.assertEqual(len(broadcasts), 0)
+        self.assertEqual(bot.clips_skipped_existing_transcript, 1)
+
+    def test_background_stt_revocation_purges_and_restores_blind_relay(self):
+        owner_root = Ed25519PrivateKey.generate()
+        owner_dev = Ed25519PrivateKey.generate()
+        self.assertEqual(self._invite_or_revoke_bot(owner_root, owner_dev, epoch=1, invite=True).status_code, 200)
+        topic = compute_crew_topic_hex(self.crew.passphrase)
+        self.assertTrue(BACKGROUND_STT.is_topic_active(topic))
+
+        # Revoke in epoch 2 -> immediately unregistered and blind again!
+        r_rev = self._invite_or_revoke_bot(owner_root, owner_dev, epoch=2, invite=False)
+        self.assertEqual(r_rev.status_code, 200)
+        self.assertFalse(r_rev.json()["botSttInvited"])
+        self.assertFalse(r_rev.json()["botSttActive"])
+        self.assertFalse(BACKGROUND_STT.is_topic_active(topic))
+        self.assertEqual(BACKGROUND_STT.active_topic_count, 0)

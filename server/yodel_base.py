@@ -45,6 +45,8 @@ TYPE_CLIP_TRANSCRIPT = 5
 TYPE_LOCATION_PIN = 6
 TYPE_MEDIA_CHUNK = 7
 TYPE_MEDIA_END = 8
+TYPE_SYNC_INVENTORY = 9
+TYPE_SYNC_REQUEST = 10
 
 CODEC_OPUS_8K = 2
 OPUS_SAMPLE_RATE = 48_000
@@ -388,6 +390,15 @@ class CrewBroker:
         self.recent_packets: Dict[str, deque] = {}
         self.public_channels: Dict[int, dict] = {}
         self.total_relayed: int = 0
+        self._wire_observers: List = []
+
+    def add_wire_observer(self, cb) -> None:
+        if cb not in self._wire_observers:
+            self._wire_observers.append(cb)
+
+    def remove_wire_observer(self, cb) -> None:
+        if cb in self._wire_observers:
+            self._wire_observers.remove(cb)
 
     async def set_public_channel(self, room_id: int, name: str, is_public: bool, callsign: str) -> None:
         if is_public:
@@ -461,6 +472,12 @@ class CrewBroker:
         for d in dead_con:
             self.remove_console(topic, d)
 
+        for obs in list(self._wire_observers):
+            try:
+                await obs(topic, wire)
+            except Exception as exc:
+                print(f"[yodel-base] wire observer error: {exc}", flush=True)
+
 
 BROKER = CrewBroker()
 
@@ -529,8 +546,16 @@ async def deliver_wire_to_console(sess: ConsoleSession, wire: bytes) -> None:
             "durationMs": duration_ms,
         })
         if ckey not in sess.stt_scheduled and ckey not in sess.transcribed_clips and sess.rx_clip_pcm.get(ckey):
-            sess.stt_scheduled.add(ckey)
-            asyncio.create_task(maybe_fallback_stt_for_rx_clip(sess, ckey, callsign))
+            # If the server's invited BackgroundSttBot already handles this topic, avoid duplicate STT work
+            bg_active = False
+            try:
+                from yodel_django.background_stt import BACKGROUND_STT
+                bg_active = BACKGROUND_STT.is_topic_active(sess.topic)
+            except Exception:
+                bg_active = False
+            if not bg_active:
+                sess.stt_scheduled.add(ckey)
+                asyncio.create_task(maybe_fallback_stt_for_rx_clip(sess, ckey, callsign))
     elif ptype == TYPE_CLIP_TRANSCRIPT and len(pt) >= 1:
         tlen = min(pt[0], len(pt) - 1)
         text = pt[1 : 1 + tlen].decode("utf-8", errors="replace")

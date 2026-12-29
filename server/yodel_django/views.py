@@ -13,6 +13,7 @@ from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
+from .background_stt import BACKGROUND_STT
 from .identity_v3 import (
     DeviceCert,
     ServerBotIdentity,
@@ -168,6 +169,8 @@ def healthz_view(_request: HttpRequest) -> JsonResponse:
             "publicCrews": [
                 {"slug": c["slug"], "name": c["name"], "owner": c["owner__username"]} for c in pub_crews
             ],
+            "backgroundSttTopics": BACKGROUND_STT.active_topic_count,
+            "backgroundSttTranscribed": BACKGROUND_STT.clips_transcribed,
             **stats,
         }
     )
@@ -196,6 +199,7 @@ def server_info_view(_request: HttpRequest) -> JsonResponse:
             "allowPublicCrews": cfg.allow_public_crews,
             "publicCrews": pub_crews,
             "botIdentity": bot_id.public_dict(cfg.name),
+            "backgroundSttTopics": BACKGROUND_STT.active_topic_count,
             "stt": stats["stt"],
             "opus": stats["opus"],
         }
@@ -677,11 +681,13 @@ def crew_roster_view(request: HttpRequest, slug: str) -> JsonResponse:
 
     # Verify bot can unwrap its sealed epoch key ONLY if explicitly invited as BOT_STT
     bot_key_ready = False
+    unwrapped_bot_key = None
     if bot_invited and bot_id.x25519_pub_hex in clean_sealed:
         unwrapped = bot_id.open_sealed_crew_key(clean_sealed[bot_id.x25519_pub_hex])
         if unwrapped is None or len(unwrapped) != 32:
             return JsonResponse({"error": "Bot was invited as BOT_STT but sealed epoch key could not be decrypted"}, status=400)
         bot_key_ready = True
+        unwrapped_bot_key = unwrapped
 
     if existing is None:
         state = CrewRosterEpoch.objects.create(
@@ -702,6 +708,14 @@ def crew_roster_view(request: HttpRequest, slug: str) -> JsonResponse:
         existing.save()
         state = existing
 
+    bot_stt_active = BACKGROUND_STT.sync_crew_subscription(
+        crew.slug,
+        bot_invited=bot_invited,
+        key_epoch=state.key_epoch,
+        passphrase=crew.passphrase,
+        epoch_key=unwrapped_bot_key,
+    )
+
     return JsonResponse(
         {
             "ok": True,
@@ -709,6 +723,7 @@ def crew_roster_view(request: HttpRequest, slug: str) -> JsonResponse:
             "keyEpoch": state.key_epoch,
             "botSttInvited": state.bot_stt_invited,
             "botKeyReady": bot_key_ready,
+            "botSttActive": bot_stt_active,
             "sealedRecipients": len(clean_sealed),
         }
     )
