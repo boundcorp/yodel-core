@@ -3,7 +3,7 @@
 > Durable working memory for hourly self-managed development, verification, and iteration across `yodel-chat/yodel-core` (public open-source core) and `boundcorp/yodel` (private mobile Play Store/App Store + SaaS cloud). Updated at the end of every verified tick.
 
 ## Current Health Snapshot
-- **Active Autonomous Grind Watch:** Watch #3 (`task-3987`, hourly `0 * * * *`, Ticks 18–24 remaining of 24h window; Ticks 1–17 complete — **Annotated Mobile App Screenshot Showcase Live on GH Pages Homepage + Dark/Daylight/Mobile Visual QA** shipped + **45/45** Android JUnit + **10/10** mobile TS + **13/13** Django + **25/25** C++17 firmware tests!)
+- **Active Autonomous Grind Watch:** Watch #3 (`task-3987`, hourly `0 * * * *`, Ticks 19–24 remaining of 24h window; Ticks 1–18 complete — **Cold/Warm `yodel://crew/v1` Expo Router Deep-Link Intercept (`+native-intent.tsx` + `+not-found.tsx` + `crewInviteLink.ts`)** shipped & live-verified on headless `MeditatePixel` + **45/45** Android JUnit + **15/15** mobile TS + **13/13** Django + **25/25** C++17 firmware tests!)
 - **Repos:**
   - `yodel-chat/yodel-core` (PUBLIC, GitHub Pages live at `https://yodel-chat.github.io/yodel-core/`): Phase 0A (T1000-E hardware bring-up: **15/15** C++17 host tests + both ARM `tracker_t1000e` S140 v7.3.0 `.uf2` images at `base=0x27000`) + Phase 0B (Pebble SDK 3/4 `messageKeys` array `10000..10005`, `wscript`, `APP_MSG_BUSY` `CMD_PTT_UP` retry queue, deduped `"RX:"`/`"PIN:"` vibes, `TUPLE_CSTRING`/`INT` checks, `PBL_ROUND` layout, UTF-8 safe copy — rect & round C11 sims PASS) + 3-slide interactive Hero topology slider live!
   - `boundcorp/yodel` (PRIVATE): `mobile/` Expo React Native + Kotlin/C++/Swift app + deferred SaaS Django backend (`21/21` Android JUnit incl. Pebble multi-byte UTF-8 truncation <=256 B budget, `12/12` emulator UX tour).
@@ -12,7 +12,7 @@
 - **T1000-E ARM nRF52840 Firmware (`pio run -e t1000e -e t1000e_relay`):** PASS (`tracker_t1000e` S140 v7.3.0: `yodel-t1000e.uf2` 636 blocks `base=0x27000`, `yodel-t1000e_relay.uf2` 365 blocks `base=0x27000`, Auto `SF7/500k` + `500 ms` CAD-scanned `SF10/250k` fallback + CRC-8/`tsMs` `YRX2` bridge, `YODEL_ENABLE_RELAY=0` on crew pucks)
 - **Pebble Watchapp Schema & Host C Sim (`gcc -Wall -Wextra -Werror`, rect + `-DPBL_ROUND`):** PASS (`messageKeys=6 array @ 10000..10005`, `inbox=256B, cmds=9, vibes=3/3, busy-retry=ok, utf8-safe=ok`)
 - **Frontend Open-Source Protocol & Docs Site (`frontend/`):** `tsc -b && vite build` PASS (verified `'/'` & `'/yodel/'` bases + live at `https://yodel-chat.github.io/yodel-core/`)
-- **Mobile (`boundcorp/yodel/mobile`):** `tsc --noEmit` PASS, `10/10` TS unit tests (`6/6` `app.config.test.ts` + `4/4` `offlineTileCache.test.ts`) PASS, `11/11` `check-eas-build.test.cjs` PASS, `Mobile EAS Build (production/all/plan)` GREEN (`1m55s`), **`43/43` Android JUnit PASS**, `:app:assembleDebug` PASS (bundled `melspectrogram.onnx` + `embedding_model.onnx` + `onnxruntime-android:1.20.0`), **Q6-B iOS Swift Native Module (7 files, 57/57 APIs, 10/10 packet types)** PASS.
+- **Mobile (`boundcorp/yodel/mobile`):** `tsc --noEmit` PASS, `15/15` TS unit tests (`6/6` `app.config.test.ts` + `4/4` `offlineTileCache.test.ts` + `5/5` `crewInviteLink.test.ts`) PASS, `11/11` `check-eas-build.test.cjs` PASS, `Mobile EAS Build (production/all/plan)` GREEN (`1m55s`), **`45/45` Android JUnit PASS**, `:app:assembleDebug` PASS (bundled `melspectrogram.onnx` + `embedding_model.onnx` + `onnxruntime-android:1.20.0`), **Q6-B iOS Swift Native Module (7 files, 57/57 APIs, 10/10 packet types)** PASS.
 - **Penpot Design Source (`2a7cad2c`):** `Yodel · Mobile Design System & UI Sketches` (`284f5621-b46f-8008-8009-29820920178e`, `r14`, synced & approved Q1-A)
 
 ---
@@ -72,6 +72,9 @@
 
 ## Visual UX Critique Log
 *(Every UI tick inspects captured screenshots via multimodal vision and logs real layout/contrast/ergonomics issues here to fix in the next tick.)*
+
+- **2026-12-29 (Watch #3 Tick 18 Visual Check — Cold/Warm `yodel://crew/v1` Deep-Link Fix):**
+  - `tick18_deeplink/01_cold_crew_invite_modal.png`, `02_after_cancel_home.png`, `03_malformed_invite_modal.png`: Verified cold-start `yodel://crew/v1?p=...` lands cleanly on the Home Voice Feed with the **CREW INVITE LINK** confirmation modal centered over dimmed Home (zero Expo Router `Unmatched Route` flash!), displaying Server/Privacy, Off-Grid/Uplink, Masked Key + Entropy, Channels + Wake rules, and RF profile (`SF10 · 8 kbps Opus · Meshtastic text-only`); Cancel cleanly returns to `CONNECTED · READY` Home; malformed `yodel://crew/v1?p=broken` renders the crisp **INVALID CREW LINK** recovery modal. Caught & fixed singular `"1 wake rule"` pluralization during visual review.
 
 - **2026-12-28 (Tick 21 Visual Check):**
   - `ux_tour_tick21/11_crew_map_widget.png` & `13_crew_map_persisted.png`: Caught & fixed single-row chip overflow when 2 peers are active (which clipped `+38m` and pushed Rally Pins off-screen); split into dedicated Peer & Rally Pin chip rows with compact `520m` / `424m` labels — both `AUDREY (520m NE · +38m)` + `MARCO (424m NW · -24m)` AND `Staging` + `Meet Point` now fit cleanly with zero clipping and zero radar overlap.
