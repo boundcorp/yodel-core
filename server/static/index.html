@@ -373,7 +373,7 @@
           <path d="M82 82L103 106H68.5V94.5L82 82Z" fill="#0B1016"/>
         </svg>
         <div>
-          <div class="brand-title">YODEL BASE</div>
+          <div class="brand-title" id="serverTitle">YODEL BASE</div>
           <div class="brand-sub">VOICE MESH RADIO · LIBOPUS 8K · AES-256-GCM</div>
         </div>
       </div>
@@ -381,8 +381,9 @@
       <div class="top-controls">
         <div id="statusPill" class="pill"><span class="dot"></span><span>CONNECTING…</span></div>
         <div id="sttPill" class="pill stt">STT: LOADING…</div>
-        <button id="muteBtn" class="icon-btn" title="Mute incoming voice">🔊 SPEAKER ON</button>
-        <button id="cuesBtn" class="icon-btn ok" title="Toggle radio start/stop audio cues">🔔 CUES ON</button>
+        <button id="pauseBtn" class="icon-btn ok" title="Pause server autoplay (messages still log to feed)">▶ LIVE</button>
+        <button id="qrBtn" class="icon-btn" title="Show scannable Crew QR with server name & key">📱 CREW QR</button>
+        <button id="cuesBtn" class="icon-btn ok" title="Toggle radio start/stop audio cues">🔔 CUES</button>
         <button id="themeBtn" class="icon-btn" title="Toggle Dark / Daylight mode">☀ DAYLIGHT</button>
       </div>
     </header>
@@ -392,10 +393,14 @@
       <div class="stack">
         <section class="card">
           <div class="sec-label">
-            <span>CREW ROOMS</span>
+            <span>CREW CHANNELS (🔒 PRIVATE DEFAULT)</span>
             <span id="phoneCountLabel">PHONES: 0</span>
           </div>
           <div id="roomsGrid" class="rooms"></div>
+          <div id="publicDirWrap" style="margin-top:10px;display:none">
+            <div class="sec-label" style="margin-bottom:6px"><span>🌐 PUBLIC BROADCASTS ON THIS SERVER</span></div>
+            <div id="publicDirList" class="roster"></div>
+          </div>
         </section>
 
         <section class="card">
@@ -496,14 +501,25 @@
     <img id="lightboxImg" src="" alt="Crew photo" />
   </div>
 
+  <div id="qrModal" class="lightbox" onclick="if(event.target===this)this.classList.remove('open')">
+    <div class="card" style="max-width:400px;width:92vw;text-align:center">
+      <div class="sec-label"><span>SCAN TO JOIN SERVER & CREW</span><span style="cursor:pointer" onclick="document.getElementById('qrModal').classList.remove('open')">✕</span></div>
+      <div id="qrServerMeta" style="font-family:ui-monospace,monospace;font-size:12px;color:var(--beacon);font-weight:800;margin-bottom:12px"></div>
+      <div id="qrCanvasWrap" style="display:inline-block;padding:12px;background:#fff;border-radius:14px"></div>
+      <div id="qrUriText" style="margin-top:10px;font-family:ui-monospace,monospace;font-size:10px;color:var(--muted);word-break:break-all;background:var(--bg);padding:8px;border-radius:8px;border:1px solid var(--border)"></div>
+    </div>
+  </div>
+
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
 <script>
 const ROOMS = [
-  { id: 101, name: '#MAIN' },
-  { id: 102, name: '#SQUAD' },
-  { id: 103, name: '#CAMP' },
-  { id: 104, name: '#LONG-RANGE' },
+  { id: 101, name: '#MAIN', isPublic: false },
+  { id: 102, name: '#SQUAD', isPublic: false },
+  { id: 103, name: '#CAMP', isPublic: false },
+  { id: 104, name: '#LONG-RANGE', isPublic: false },
 ];
+let serverName = 'Yodel Base';
 const RIDER_COLORS = ['#2ceaa3', '#38bdf8', '#f59e0b', '#c084fc', '#fb7185', '#34d399', '#60a5fa'];
 const roomName = (id) => (ROOMS.find(r => r.id === id)?.name || `#${id}`);
 const riderColor = (sid) => RIDER_COLORS[Math.abs(sid || 0) % RIDER_COLORS.length];
@@ -570,30 +586,76 @@ themeBtn.onclick = () => {
   syncThemeBtn();
 };
 
-// --- Mute & Cues toggles ---
-const muteBtn = document.getElementById('muteBtn');
-muteBtn.onclick = () => {
+// --- Play/Pause & Cues toggles ---
+const pauseBtn = document.getElementById('pauseBtn');
+pauseBtn.onclick = () => {
   isMuted = !isMuted;
-  muteBtn.textContent = isMuted ? '🔇 MUTED' : '🔊 SPEAKER ON';
-  muteBtn.classList.toggle('active', isMuted);
+  pauseBtn.textContent = isMuted ? '⏸ PAUSED' : '▶ LIVE';
+  pauseBtn.classList.toggle('active', isMuted);
+  pauseBtn.classList.toggle('ok', !isMuted);
 };
 const cuesBtn = document.getElementById('cuesBtn');
 cuesBtn.onclick = () => {
   cuesEnabled = !cuesEnabled;
-  cuesBtn.textContent = cuesEnabled ? '🔔 CUES ON' : '🔕 CUES OFF';
+  cuesBtn.textContent = cuesEnabled ? '🔔 CUES' : '🔕 CUES';
   cuesBtn.classList.toggle('ok', cuesEnabled);
 };
 
-// --- Rooms UI ---
+// --- Crew QR Modal (with serverName + serverUrl + channel visibility!) ---
+function buildCrewSyncUri() {
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const srvUrl = `${proto}//${location.host}/ws`;
+  const payload = {
+    v: 1,
+    pass: document.getElementById('passphrase').value || 'open-mesh',
+    prof: 'SF7',
+    kbps: 8,
+    mtxt: true,
+    srvName: serverName,
+    srvUrl,
+    rooms: ROOMS.map(r => r.isPublic ? [r.id, r.name, 1] : [r.id, r.name]),
+    wake: [],
+  };
+  const json = JSON.stringify(payload);
+  const b64 = btoa(unescape(encodeURIComponent(json))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return { uri: `yodel://crew/v1?p=${b64}`, srvUrl };
+}
+document.getElementById('qrBtn').onclick = () => {
+  const { uri, srvUrl } = buildCrewSyncUri();
+  document.getElementById('qrServerMeta').textContent = `${serverName} · ${srvUrl}`;
+  document.getElementById('qrUriText').textContent = uri;
+  const wrap = document.getElementById('qrCanvasWrap');
+  wrap.innerHTML = '';
+  if (typeof qrcode === 'function') {
+    const qr = qrcode(0, 'M');
+    qr.addData(uri);
+    qr.make();
+    wrap.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 0 });
+  } else {
+    wrap.textContent = 'Copy link below';
+  }
+  document.getElementById('qrModal').classList.add('open');
+};
+
+// --- Rooms UI (with 🔒 Private / 🌐 Public toggle) ---
 const roomsGrid = document.getElementById('roomsGrid');
 function renderRooms() {
   roomsGrid.innerHTML = '';
   for (const r of ROOMS) {
-    const btn = document.createElement('button');
+    const btn = document.createElement('div');
     btn.className = 'room-btn' + (r.id === activeRoomId ? ' active' : '');
     const unread = unreadByRoom.get(r.id) || 0;
-    btn.innerHTML = `<span>${r.name}</span><span class="room-id">${r.id}</span><span class="unread-badge ${unread ? 'show' : ''}">${unread}</span>`;
-    btn.onclick = () => {
+    btn.innerHTML = `<span style="display:flex;align-items:center;gap:5px">${r.isPublic ? '🌐' : '🔒'} ${r.name}</span><span class="vis-toggle" title="Toggle Private / Public broadcast" style="font-family:ui-monospace,monospace;font-size:9px;padding:2px 5px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:${r.isPublic ? 'var(--live)' : 'var(--muted)'}">${r.isPublic ? 'PUBLIC' : 'PRIV'}</span><span class="unread-badge ${unread ? 'show' : ''}">${unread}</span>`;
+    btn.onclick = (ev) => {
+      if (ev.target.classList.contains('vis-toggle')) {
+        ev.stopPropagation();
+        r.isPublic = !r.isPublic;
+        if (ws && ws.readyState === 1) {
+          ws.send(JSON.stringify({ action: 'set_channel_visibility', roomId: r.id, name: r.name, isPublic: r.isPublic }));
+        }
+        renderRooms();
+        return;
+      }
       activeRoomId = r.id;
       unreadByRoom.set(r.id, 0);
       localStorage.setItem('yodel_room', String(r.id));
@@ -608,6 +670,28 @@ function renderRooms() {
   activeRoomTag.textContent = `${roomName(activeRoomId)} · ${activeRoomId}`;
 }
 renderRooms();
+
+function renderPublicDirectory(channels) {
+  const wrap = document.getElementById('publicDirWrap');
+  const list = document.getElementById('publicDirList');
+  if (!channels || !channels.length) {
+    wrap.style.display = 'none';
+    return;
+  }
+  wrap.style.display = 'block';
+  list.innerHTML = '';
+  for (const ch of channels) {
+    const el = document.createElement('div');
+    el.className = 'peer';
+    el.innerHTML = `<span class="peer-dot" style="background:var(--live)"></span><strong>${ch.name}</strong><span class="peer-meta">by ${ch.hostCallsign}</span>`;
+    el.onclick = () => {
+      activeRoomId = ch.id;
+      renderRooms();
+      applyConfig();
+    };
+    list.appendChild(el);
+  }
+}
 
 function applyRoomFilter() {
   const showAll = allRoomsChk.checked;
@@ -922,9 +1006,16 @@ function connectWs() {
     const msg = JSON.parse(ev.data);
     if (msg.kind === 'ready' || msg.kind === 'configured') {
       if (msg.senderId) mySenderId = msg.senderId;
+      if (msg.serverName) {
+        serverName = msg.serverName;
+        document.getElementById('serverTitle').textContent = serverName.toUpperCase();
+      }
+      if (msg.publicChannels) renderPublicDirectory(msg.publicChannels);
       topicShort.textContent = `topic:${(msg.topic || '').slice(0, 8)}…`;
       phoneCountLabel.textContent = `PHONES: ${msg.rawClients ?? 0}`;
       updateSttPill(msg.sttStatus);
+    } else if (msg.kind === 'public_channels') {
+      renderPublicDirectory(msg.channels || []);
     } else if (msg.kind === 'beacon') {
       peers.set(msg.senderId ?? msg.callsign, {
         callsign: msg.callsign,

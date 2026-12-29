@@ -57,6 +57,7 @@ OPUS_SIGNAL_VOICE = 3001
 OPUS_SET_INBAND_FEC_REQUEST = 4012
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+SERVER_NAME = os.environ.get("YODEL_SERVER_NAME", "Yodel Base").strip()[:32] or "Yodel Base"
 
 
 class NativeLibOpus:
@@ -309,7 +310,27 @@ class CrewBroker:
         self.raw_clients: Dict[str, Set[web.WebSocketResponse]] = {}
         self.console_clients: Dict[str, Set[ConsoleSession]] = {}
         self.recent_packets: Dict[str, deque] = {}
+        self.public_channels: Dict[int, dict] = {}
         self.total_relayed: int = 0
+
+    async def set_public_channel(self, room_id: int, name: str, is_public: bool, callsign: str) -> None:
+        if is_public:
+            self.public_channels[room_id] = {
+                "id": room_id,
+                "name": name[:24],
+                "hostCallsign": callsign[:16],
+                "updatedAt": int(time.time() * 1000),
+            }
+        else:
+            self.public_channels.pop(room_id, None)
+        payload = {"kind": "public_channels", "channels": list(self.public_channels.values())}
+        for group in list(self.console_clients.values()):
+            for sess in list(group):
+                if not sess.ws.closed:
+                    try:
+                        await sess.ws.send_json(payload)
+                    except Exception:
+                        pass
 
     def add_raw(self, topic: str, ws: web.WebSocketResponse) -> None:
         self.raw_clients.setdefault(topic, set()).add(ws)
@@ -558,12 +579,23 @@ async def handle_healthz(_request: web.Request) -> web.Response:
     return web.json_response({
         "ok": True,
         "service": "yodel-base",
+        "serverName": SERVER_NAME,
         "opus": OPUS.available,
         "stt": STT.status,
         "topics": len(set(BROKER.raw_clients.keys()) | set(BROKER.console_clients.keys())),
         "rawClients": sum(len(v) for v in BROKER.raw_clients.values()),
         "consoleClients": sum(len(v) for v in BROKER.console_clients.values()),
+        "publicChannels": list(BROKER.public_channels.values()),
         "packetsRelayed": BROKER.total_relayed,
+    })
+
+
+async def handle_server_info(_request: web.Request) -> web.Response:
+    return web.json_response({
+        "serverName": SERVER_NAME,
+        "publicChannels": list(BROKER.public_channels.values()),
+        "stt": STT.status,
+        "opus": OPUS.available,
     })
 
 
@@ -599,11 +631,13 @@ async def handle_console_ws(request: web.Request) -> web.WebSocketResponse:
     BROKER.add_console(sess.topic, sess)
     await ws.send_json({
         "kind": "ready",
+        "serverName": SERVER_NAME,
         "opusAvailable": OPUS.available,
         "sttStatus": STT.status,
         "senderId": sess.sender_id,
         "topic": sess.topic,
         "rawClients": len(BROKER.raw_clients.get(sess.topic, ())),
+        "publicChannels": list(BROKER.public_channels.values()),
     })
 
     try:
@@ -699,6 +733,11 @@ async def handle_console_ws(request: web.Request) -> web.WebSocketResponse:
                             sess.nonce_counter += 1
                             wire = seal_packet(sess.passphrase, TYPE_MEDIA_END, sess.room_id, sess.sender_id, clip_id, end_pl, sess.nonce_counter)
                             await BROKER.broadcast_wire(sess.topic, wire, exclude_console=sess)
+                elif act == "set_channel_visibility":
+                    rid = int(data.get("roomId", sess.room_id))
+                    rname = str(data.get("name", f"#{rid}")).strip()[:24] or f"#{rid}"
+                    is_pub = bool(data.get("isPublic", False))
+                    await BROKER.set_public_channel(rid, rname, is_pub, sess.callsign)
                 elif act == "beacon":
                     await send_console_beacon(sess, data.get("lat"), data.get("lon"), data.get("altM"))
             elif msg.type == WSMsgType.BINARY and msg.data.startswith(b"PCM0"):
@@ -736,6 +775,7 @@ def create_app() -> web.Application:
     app = web.Application()
     app.router.add_get("/", handle_index)
     app.router.add_get("/healthz", handle_healthz)
+    app.router.add_get("/api/server", handle_server_info)
     app.router.add_get("/ws", handle_raw_ws)
     app.router.add_get("/console-ws", handle_console_ws)
     return app
