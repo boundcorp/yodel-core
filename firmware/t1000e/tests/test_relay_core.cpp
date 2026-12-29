@@ -432,6 +432,64 @@ int main() {
     assert(popSer && popTier == static_cast<uint8_t>(RfModemTier::DEEP_SF10));
   }
 
-  printf("T1000E_FIRMWARE_HOST_TEST PASS (22/22 suites: dedup, ring64, relay4-fifo, loop-guard, ble-cfg, ble-rx, gps-beacon, location-pin, pkt-validation, millis-wrap, serial-rx-tx, serial-cfg-stat, serial-reject, tx-ring-fifo, cfg-roundtrip, media-relay, sync-relay, cad-scan-dwell, sf7-holdoff, cad-timeout-wrap, sf10-preamble-serial, dual-tier-relay)\n");
+  // 23. CRC-8/SMBUS standard vector ("123456789" == 0xF4) & hardened YRX2 frame with tsMs/SF/CRC8
+  {
+    const uint8_t vec[9] = {'1', '2', '3', '4', '5', '6', '7', '8', '9'};
+    assert(crc8Smbus(vec, sizeof(vec)) == 0xF4);
+
+    char rx2[YODEL_SERIAL_LINE_MAX];
+    size_t rx2Len = formatSerialRxFrame(123456U, 10, -108, -7.25f, serPkt, sizeof(serPkt), rx2, sizeof(rx2));
+    assert(rx2Len > 10);
+    assert(strncmp(rx2, "YRX2,123456,10,-108,-29,", 24) == 0);
+    assert(rx2[rx2Len - 1] == '\n');
+    assert(rx2[rx2Len - 4] == '*');
+    // Verify embedded CRC-8 matches everything before '*'
+    const uint8_t calcCrc = crc8Smbus(reinterpret_cast<const uint8_t*>(rx2), rx2Len - 4);
+    const int hi = hexNibble(rx2[rx2Len - 3]);
+    const int lo = hexNibble(rx2[rx2Len - 2]);
+    assert(hi >= 0 && lo >= 0);
+    assert(static_cast<uint8_t>((hi << 4) | lo) == calcCrc);
+  }
+
+  // 24. parseSerialCommand validates optional *CRC8 on YTX/YTX10/YSTAT and flags corruption as CRC_ERROR
+  {
+    char baseCmd[YODEL_SERIAL_LINE_MAX];
+    int blen = snprintf(baseCmd, sizeof(baseCmd), "YTX10,");
+    encodeHexUpper(serPkt, sizeof(serPkt), baseCmd + blen, sizeof(baseCmd) - static_cast<size_t>(blen) - 6);
+    const size_t bodyLen = strlen(baseCmd);
+    const uint8_t crc = crc8Smbus(reinterpret_cast<const uint8_t*>(baseCmd), bodyLen);
+    char signedCmd[YODEL_SERIAL_LINE_MAX + 8];
+    snprintf(signedCmd, sizeof(signedCmd), "%s*%02X\n", baseCmd, static_cast<unsigned>(crc));
+    SerialCommand okCmd = parseSerialCommand(signedCmd);
+    assert(okCmd.kind == SerialCmdKind::TX_DEEP_SF10);
+    assert(okCmd.packetLen == sizeof(serPkt));
+    assert(memcmp(okCmd.packet, serPkt, sizeof(serPkt)) == 0);
+
+    // Flip 1 character in payload hex -> must return CRC_ERROR (never transmit corrupted bytes)
+    signedCmd[8] = (signedCmd[8] == '0') ? '1' : '0';
+    assert(parseSerialCommand(signedCmd).kind == SerialCmdKind::CRC_ERROR);
+
+    // Malformed CRC trailer -> CRC_ERROR
+    assert(parseSerialCommand("YSTAT*ZZ").kind == SerialCmdKind::CRC_ERROR);
+    assert(parseSerialCommand("YSTAT*1").kind == SerialCmdKind::CRC_ERROR);
+
+    // Valid CRC on YSTAT
+    const uint8_t statCrc = crc8Smbus(reinterpret_cast<const uint8_t*>("YSTAT"), 5);
+    char statSigned[32];
+    snprintf(statSigned, sizeof(statSigned), "YSTAT*%02X", static_cast<unsigned>(statCrc));
+    assert(parseSerialCommand(statSigned).kind == SerialCmdKind::GET_STAT);
+  }
+
+  // 25. Max 240-byte LoRa packet fits cleanly inside YODEL_SERIAL_LINE_MAX with YRX2 tsMs/SF/CRC8
+  {
+    uint8_t maxPkt[YODEL_MAX_PACKET_LEN];
+    makePacket(maxPkt, sizeof(maxPkt), 2, YODEL_PKT_MEDIA_CHUNK, 101, 0xBEEF, 512, 0, 2, 0xDEADBEEFU);
+    char maxLine[YODEL_SERIAL_LINE_MAX];
+    size_t n = formatSerialRxFrame(0xFFFFFFFFU, 10, -120, -12.0f, maxPkt, sizeof(maxPkt), maxLine, sizeof(maxLine));
+    assert(n > 500 && n < YODEL_SERIAL_LINE_MAX);
+    assert(maxLine[n - 4] == '*' && maxLine[n - 1] == '\n');
+  }
+
+  printf("T1000E_FIRMWARE_HOST_TEST PASS (25/25 suites: dedup, ring64, relay4-fifo, loop-guard, ble-cfg, ble-rx, gps-beacon, location-pin, pkt-validation, millis-wrap, serial-rx-tx, serial-cfg-stat, serial-reject, tx-ring-fifo, cfg-roundtrip, media-relay, sync-relay, cad-scan-dwell, sf7-holdoff, cad-timeout-wrap, sf10-preamble-serial, dual-tier-relay, crc8-yrx2, serial-crc-guard, yrx2-max240)\n");
   return 0;
 }

@@ -12,7 +12,7 @@ Yodel eliminates the "Live vs Async" mode switch. **Every utterance streams live
   - `CAD_FREE` → immediately snaps back to `SF7 / 500 kHz` RX.
   - `CAD_DETECTED` → holds `SF10 / 250 kHz` RX dwell (up to `1200 ms`) to decode the incoming long-range packet (transmitted with a `150`-symbol / `614.4 ms` extended preamble), then snaps straight back to `SF7` on `RX_DONE`.
   - Blind relays preserve the received tier (`SF7` vs `SF10`) so `SF10` packets rebroadcast on `SF10` with the extended preamble.
-  - USB-Serial bridge supports `YTX10,<hex>` (explicit extended-preamble `SF10` TX) and `YCAD,<0|1>` (toggle auto-CAD; automatically stands down when manually tuned to non-`SF7/500k` via `CONFIG`/`YCFG`), reporting `CAD`, `CADP`, `CADD`, `RX10`, `TX10` counters in `YSTAT`.
+  - USB-Serial bridge (`yodel_serial_bridge.h`) emits hardened CRC-8/SMBUS (`poly=0x07`) frames `YRX2,<tsMs>,<sf>,<rssiDbm>,<snrQuarterDb>,<HEX>*<CRC8>` and accepts optional `*<CRC8>` on all commands (`YTX`, `YTX10` extended-preamble `SF10`, `YCFG`, `YRELAY`, `YCAD`, `YSTAT`), returning `YERR,BAD_CRC` on checksum mismatch, immediate non-blocking queue depth `YOK,Q,<depth>,8`, and `YOK,TX,<len>,<tsMs>` completion timestamps (`CAD`/`CADP`/`CADD`/`RX10`/`TX10`/`CRCE`/`TS` in `YSTAT`).
 
 ## 2. Binary Frame Format (<= 220 bytes)
 ```text

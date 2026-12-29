@@ -4,11 +4,12 @@ Yodel T1000-E PC Bench Rig — USB-Serial & UDP RF Sniffer, Solo Parrot Repeater
 Controlled NACK Drop Injector, and Haversine Range CSV Logger.
 
 Speaks the exact T1000-E USB-CDC serial bridge protocol (`yodel_serial_bridge.h`):
-  RX from puck:  YRX,<rssiDbm>,<snrQuarterDb>,<HEX>\n
-  TX to puck:    YTX,<HEX>\n
-  Radio config:  YCFG,<freqKhz>,<sf>,<bwKhz>,<txDbm>\n
-  Relay toggle:  YRELAY,<0|1>\n
-  Status query:  YSTAT\n
+  RX from puck:  YRX2,<tsMs>,<sf>,<rssiDbm>,<snrQuarterDb>,<HEX>*<CRC8>\n  (and legacy YRX,...)
+  TX to puck:    YTX,<HEX>*<CRC8>\n  or  YTX10,<HEX>*<CRC8>\n (extended-preamble SF10)
+  Radio config:  YCFG,<freqKhz>,<sf>,<bwKhz>,<txDbm>[*<CRC8>]\n
+  Relay toggle:  YRELAY,<0|1>[*<CRC8>]\n
+  Auto-CAD:      YCAD,<0|1>[*<CRC8>]\n
+  Status query:  YSTAT[*<CRC8>]\n
 
 Also supports UDP transport (`--udp-port 49152` or `--udp-host`) for hardware-free
 bench testing with Android emulators or `peer_sim.py`.
@@ -49,6 +50,8 @@ PKT_TYPE_NAMES = {
     ps.TYPE_LOCATION_PIN: "LOCATION_PIN",
     ps.TYPE_MEDIA_CHUNK: "MEDIA_CHUNK",
     ps.TYPE_MEDIA_END: "MEDIA_END",
+    9: "SYNC_INVENTORY",
+    10: "SYNC_REQUEST",
 }
 
 
@@ -63,28 +66,89 @@ def haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return 2.0 * r * math.atan2(math.sqrt(a), math.sqrt(max(0.0, 1.0 - a)))
 
 
-def parse_yrx_line(line: str) -> Optional[Tuple[int, float, bytes]]:
-    """Parse `YRX,<rssiDbm>,<snrQuarterDb>,<HEX>` into `(rssi_dbm, snr_db, wire_bytes)`."""
+def crc8_smbus(data: bytes) -> int:
+    """Standard CRC-8/SMBUS (poly=0x07, init=0x00) matching `yodel_serial_bridge.h`."""
+    crc = 0
+    for b in data:
+        crc ^= b
+        for _ in range(8):
+            crc = ((crc << 1) ^ 0x07) & 0xFF if (crc & 0x80) else (crc << 1) & 0xFF
+    return crc
+
+
+def verify_and_strip_crc8(line: str) -> Optional[str]:
+    """Validate optional trailing `*XX` CRC-8/SMBUS checksum and return body, or None if invalid."""
     s = line.strip()
-    if not s.startswith("YRX,"):
-        return None
-    parts = s.split(",", 3)
-    if len(parts) != 4:
+    if "*" not in s:
+        return s
+    body, _, chk = s.rpartition("*")
+    if not body or len(chk) != 2:
         return None
     try:
-        rssi = int(parts[1])
-        snr_q = int(parts[2])
-        wire = bytes.fromhex(parts[3].strip())
+        expected = int(chk, 16)
     except ValueError:
         return None
-    if len(wire) < 24:
+    if crc8_smbus(body.encode("ascii", errors="strict")) != expected:
         return None
-    return rssi, snr_q / 4.0, wire
+    return body
 
 
-def format_ytx_line(wire: bytes) -> str:
-    """Format wire packet bytes as a T1000-E serial bridge `YTX,<HEX>\n` command."""
-    return f"YTX,{wire.hex().upper()}\n"
+def parse_yrx_frame(line: str) -> Optional[Tuple[Optional[int], int, int, float, bytes]]:
+    """
+    Parse either hardened `YRX2,<tsMs>,<sf>,<rssiDbm>,<snrQuarterDb>,<HEX>*<CRC8>`
+    or legacy `YRX,<rssiDbm>,<snrQuarterDb>,<HEX>` into `(ts_ms, sf, rssi_dbm, snr_db, wire_bytes)`.
+    """
+    body = verify_and_strip_crc8(line)
+    if body is None:
+        return None
+    if body.startswith("YRX2,"):
+        parts = body.split(",", 5)
+        if len(parts) != 6:
+            return None
+        try:
+            ts_ms = int(parts[1])
+            sf = int(parts[2])
+            rssi = int(parts[3])
+            snr_q = int(parts[4])
+            wire = bytes.fromhex(parts[5].strip())
+        except ValueError:
+            return None
+        if len(wire) < 24:
+            return None
+        return ts_ms, sf, rssi, snr_q / 4.0, wire
+    if body.startswith("YRX,"):
+        parts = body.split(",", 3)
+        if len(parts) != 4:
+            return None
+        try:
+            rssi = int(parts[1])
+            snr_q = int(parts[2])
+            wire = bytes.fromhex(parts[3].strip())
+        except ValueError:
+            return None
+        if len(wire) < 24:
+            return None
+        return None, 7, rssi, snr_q / 4.0, wire
+    return None
+
+
+def parse_yrx_line(line: str) -> Optional[Tuple[int, float, bytes]]:
+    """Parse `YRX2,...` or legacy `YRX,...` into `(rssi_dbm, snr_db, wire_bytes)`."""
+    frame = parse_yrx_frame(line)
+    if frame is None:
+        return None
+    _, _, rssi, snr, wire = frame
+    return rssi, snr, wire
+
+
+def format_ytx_line(wire: bytes, sf10: bool = False, with_crc: bool = True) -> str:
+    """Format wire packet bytes as a T1000-E serial bridge `YTX` or `YTX10` command with CRC-8."""
+    prefix = "YTX10" if sf10 else "YTX"
+    body = f"{prefix},{wire.hex().upper()}"
+    if with_crc:
+        crc = crc8_smbus(body.encode("ascii"))
+        return f"{body}*{crc:02X}\n"
+    return f"{body}\n"
 
 
 def decode_payload_summary(pkt_type: int, pt: bytes) -> Tuple[str, dict]:
@@ -114,10 +178,15 @@ def decode_payload_summary(pkt_type: int, pt: bytes) -> Tuple[str, dict]:
         return f"frames={total_fr} dur={dur_ms}ms", info
 
     if pkt_type == ps.TYPE_CLIP_NACK and len(pt) >= 6:
-        orig_sender, base_idx, mask = struct.unpack(">HHH", pt[:6])
-        missing = [base_idx + b for b in range(16) if mask & (1 << b)]
+        if len(pt) >= 8:
+            orig_sender, base_idx, mask = struct.unpack(">HHI", pt[:8])
+            bits = 32
+        else:
+            orig_sender, base_idx, mask = struct.unpack(">HHH", pt[:6])
+            bits = 16
+        missing = [base_idx + b for b in range(bits) if mask & (1 << b)]
         info.update({"orig_sender": orig_sender, "base_idx": base_idx, "mask": mask, "missing": missing})
-        return f"orig=0x{orig_sender:04X} base={base_idx} mask=0x{mask:04X} missing={missing}", info
+        return f"orig=0x{orig_sender:04X} base={base_idx} mask=0x{mask:08X} missing={missing}", info
 
     if pkt_type == ps.TYPE_CLIP_TRANSCRIPT and len(pt) >= 1:
         tlen = min(pt[0], len(pt) - 1)
@@ -235,14 +304,19 @@ class ParrotRepeater:
             return out
 
         if ptype == ps.TYPE_CLIP_NACK and len(pt) >= 6:
-            orig_sender, base_idx, mask = struct.unpack(">HHH", pt[:6])
+            if len(pt) >= 8:
+                orig_sender, base_idx, mask = struct.unpack(">HHI", pt[:8])
+                bits = 32
+            else:
+                orig_sender, base_idx, mask = struct.unpack(">HHH", pt[:6])
+                bits = 16
             if orig_sender != self.parrot_sender_id:
                 return []
             stored = self.echoed_clips.get((room_id, clip_id))
             if not stored:
                 return []
             repairs: List[bytes] = []
-            for bit in range(16):
+            for bit in range(bits):
                 if mask & (1 << bit):
                     fidx = base_idx + bit
                     if fidx in stored:
@@ -282,24 +356,31 @@ class BenchTransport:
             self.sock.bind(("0.0.0.0", udp_port))
             self.sock.settimeout(0.25)
 
-    def recv(self) -> Optional[Tuple[int, float, bytes]]:
+    def recv_frame(self) -> Optional[Tuple[Optional[int], int, int, float, bytes]]:
         if self.serial is not None:
             raw = self.serial.readline()
             if not raw:
                 return None
-            return parse_yrx_line(raw.decode("utf-8", errors="replace"))
+            return parse_yrx_frame(raw.decode("utf-8", errors="replace"))
         assert self.sock is not None
         try:
             data, _ = self.sock.recvfrom(1024)
             if len(data) >= 24:
-                return -72, 9.5, data
+                return None, 7, -72, 9.5, data
         except socket.timeout:
             return None
         return None
 
-    def send(self, wire: bytes) -> None:
+    def recv(self) -> Optional[Tuple[int, float, bytes]]:
+        frame = self.recv_frame()
+        if frame is None:
+            return None
+        _, _, rssi, snr, wire = frame
+        return rssi, snr, wire
+
+    def send(self, wire: bytes, sf10: bool = False) -> None:
         if self.serial is not None:
-            self.serial.write(format_ytx_line(wire).encode("ascii"))
+            self.serial.write(format_ytx_line(wire, sf10=sf10, with_crc=True).encode("ascii"))
             self.serial.flush()
         elif self.sock is not None:
             self.sock.sendto(wire, self.udp_target)
@@ -313,16 +394,29 @@ class BenchTransport:
 
 def run_self_test() -> int:
     """Deterministic hardware-free bench verification."""
-    # 1. Serial bridge YRX / YTX framing round-trip
+    # 0. CRC-8/SMBUS standard test vector ("123456789" == 0xF4)
+    assert crc8_smbus(b"123456789") == 0xF4
+
+    # 1. Serial bridge hardened YRX2 (tsMs + SF10 + CRC-8) & YTX/YTX10 round-trip
     b_pl = ps.encode_beacon("LEE-PIXEL", battery_pct=96, lat=39.56044, lon=-119.81287, alt_m=1493)
     wire = ps.seal_packet("open-mesh", ps.TYPE_BEACON, 101, 0x1234, 0, b_pl, salt=42)
-    ytx = format_ytx_line(wire)
-    assert ytx.startswith("YTX,") and ytx.endswith("\n")
-    yrx = f"YRX,-84,38,{wire.hex().upper()}\n"
-    parsed = parse_yrx_line(yrx)
-    assert parsed is not None
-    rssi, snr, rx_wire = parsed
-    assert rssi == -84 and abs(snr - 9.5) < 1e-6 and rx_wire == wire
+    ytx = format_ytx_line(wire, sf10=False, with_crc=True)
+    assert ytx.startswith("YTX,") and "*" in ytx and verify_and_strip_crc8(ytx) is not None
+    ytx10 = format_ytx_line(wire, sf10=True, with_crc=True)
+    assert ytx10.startswith("YTX10,") and verify_and_strip_crc8(ytx10) is not None
+
+    yrx2_body = f"YRX2,987654,10,-104,-14,{wire.hex().upper()}"
+    yrx2 = f"{yrx2_body}*{crc8_smbus(yrx2_body.encode('ascii')):02X}\n"
+    frame = parse_yrx_frame(yrx2)
+    assert frame is not None
+    ts_ms, sf, rssi, snr, rx_wire = frame
+    assert ts_ms == 987654 and sf == 10 and rssi == -104 and abs(snr - (-3.5)) < 1e-6 and rx_wire == wire
+    # Corrupted CRC-8 must be rejected
+    bad_yrx2 = yrx2[:-2] + ("0\n" if yrx2[-2] != "0" else "1\n")
+    assert parse_yrx_frame(bad_yrx2) is None
+    # Legacy YRX remains supported
+    assert parse_yrx_line(f"YRX,-84,38,{wire.hex().upper()}\n") == (-84, 9.5, wire)
+
     opened = ps.open_packet("open-mesh", rx_wire)
     assert opened is not None
     summary, info = decode_payload_summary(opened[0]["type"], opened[1])
@@ -332,7 +426,7 @@ def run_self_test() -> int:
     dist = haversine_m(39.0, -119.8, 40.0, -119.8)
     assert 110_500.0 < dist < 112_000.0, f"unexpected haversine: {dist}"
 
-    # 3. Parrot Repeater + Controlled Drop Injection + Selective CLIP_NACK Repair
+    # 3. Parrot Repeater + Controlled Drop Injection + Canonical 8-byte 32-bit CLIP_NACK Repair
     parrot = ParrotRepeater("open-mesh", parrot_sender_id=0x5041, drop_rate=0.5, seed=7)
     for i in range(6):
         f_pl = struct.pack(">BHB", ps.CODEC_OPUS_8K, i, 0) + bytes([0x58, i, 0x00])
@@ -355,7 +449,7 @@ def run_self_test() -> int:
     mask = 0
     for m in missing:
         mask |= 1 << m
-    nack_pl = struct.pack(">HHH", 0x5041, 0, mask)
+    nack_pl = struct.pack(">HHI", 0x5041, 0, mask)
     repairs = parrot.on_packet(ps.seal_packet("open-mesh", ps.TYPE_CLIP_NACK, 101, 0xCAFE, echo_clip_id, nack_pl, 250))
     repaired_indices = set()
     for rp in repairs:
@@ -367,7 +461,7 @@ def run_self_test() -> int:
     assert repaired_indices == set(missing), f"repair mismatch: {repaired_indices} vs {missing}"
 
     print(
-        f"T1000E_BENCH_SELF_TEST PASS (YRX/YTX + AES-256-GCM + Haversine {dist:.0f}m + Parrot drop/NACK repair +{len(repairs)}fr)"
+        f"T1000E_BENCH_SELF_TEST PASS (YRX2/YTX10+CRC8 + AES-256-GCM + Haversine {dist:.0f}m + Parrot 32b-NACK repair +{len(repairs)}fr)"
     )
     return 0
 
@@ -388,6 +482,7 @@ def main() -> int:
         if name == "parrot":
             p.add_argument("--delay-ms", type=int, default=650, help="Delay before echoing clip back")
             p.add_argument("--drop-rate", type=float, default=0.0, help="Intentional drop rate 0.0..0.85 for NACK stress tests")
+            p.add_argument("--sf10", action="store_true", help="Transmit echoed packets via extended-preamble SF10 (YTX10)")
         if name == "range-csv":
             p.add_argument("--base-lat", type=float, required=True)
             p.add_argument("--base-lon", type=float, required=True)
@@ -406,25 +501,25 @@ def main() -> int:
         csv_file = open(args.out, "a", newline="", encoding="utf-8")
         csv_writer = csv.writer(csv_file)
         if is_new:
-            csv_writer.writerow(["utc_iso", "rssi_dbm", "snr_db", "pkt_type", "room_id", "sender_id", "hops", "callsign", "lat", "lon", "alt_m", "dist_m"])
+            csv_writer.writerow(["utc_iso", "puck_ts_ms", "sf", "rssi_dbm", "snr_db", "pkt_type", "room_id", "sender_id", "hops", "callsign", "lat", "lon", "alt_m", "dist_m"])
 
     print(f"[t1000e-bench] mode={args.cmd} transport={'serial:' + args.serial if args.serial else f'udp:{args.udp_port}'}")
     try:
         while True:
-            item = tr.recv()
+            item = tr.recv_frame()
             if item is None:
                 continue
-            rssi, snr, wire = item
+            puck_ts_ms, sf, rssi, snr, wire = item
             opened = ps.open_packet(args.passphrase, wire)
             ts = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             if not opened:
-                print(f"{ts}  RSSI={rssi}dBm SNR={snr:+.1f}dB  [UNDECRYPTABLE {len(wire)}B]")
+                print(f"{ts}  SF{sf} RSSI={rssi}dBm SNR={snr:+.1f}dB  [UNDECRYPTABLE {len(wire)}B]")
                 continue
             hdr, pt = opened
             tname = PKT_TYPE_NAMES.get(hdr["type"], f"TYPE_{hdr['type']}")
             summary, info = decode_payload_summary(hdr["type"], pt)
             print(
-                f"{ts}  RSSI={rssi}dBm SNR={snr:+.1f}dB  {tname:<15} room={hdr['room_id']} "
+                f"{ts}  SF{sf} RSSI={rssi}dBm SNR={snr:+.1f}dB  {tname:<15} room={hdr['room_id']} "
                 f"sender=0x{hdr['sender_id']:04X} hop={hdr['hop_count']}/{hdr['max_hops']}  {summary}"
             )
             if csv_writer is not None:
@@ -432,9 +527,9 @@ def main() -> int:
                 if "lat" in info and "lon" in info:
                     dist = f"{haversine_m(args.base_lat, args.base_lon, info['lat'], info['lon']):.1f}"
                 csv_writer.writerow([
-                    ts, rssi, f"{snr:.2f}", tname, hdr["room_id"], f"0x{hdr['sender_id']:04X}",
-                    hdr["hop_count"], info.get("callsign", ""), info.get("lat", ""), info.get("lon", ""),
-                    info.get("alt_m", ""), dist,
+                    ts, "" if puck_ts_ms is None else puck_ts_ms, sf, rssi, f"{snr:.2f}", tname, hdr["room_id"],
+                    f"0x{hdr['sender_id']:04X}", hdr["hop_count"], info.get("callsign", ""),
+                    info.get("lat", ""), info.get("lon", ""), info.get("alt_m", ""), dist,
                 ])
                 csv_file.flush()
             if parrot is not None:
@@ -442,10 +537,11 @@ def main() -> int:
                 if replies:
                     if hdr["type"] == ps.TYPE_CLIP_END and args.delay_ms > 0:
                         time.sleep(args.delay_ms / 1000.0)
+                    use_sf10 = bool(getattr(args, "sf10", False)) or (sf == 10)
                     for rw in replies:
-                        tr.send(rw)
+                        tr.send(rw, sf10=use_sf10)
                         time.sleep(0.055)
-                    print(f"  ↳ PARROT TX {len(replies)} packet(s) (drop_rate={args.drop_rate:.0%})")
+                    print(f"  ↳ PARROT TX {len(replies)} packet(s) SF{10 if use_sf10 else 7} (drop_rate={args.drop_rate:.0%})")
     except KeyboardInterrupt:
         return 0
     finally:

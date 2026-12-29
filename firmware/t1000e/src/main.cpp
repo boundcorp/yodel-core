@@ -68,6 +68,7 @@ static bool relayRuntimeEnabled = (YODEL_ENABLE_RELAY != 0);
 static uint32_t rxPacketCount = 0;
 static uint32_t txPacketCount = 0;
 static uint32_t serialDropCount = 0;
+static uint32_t serialCrcErrors = 0;
 static char serialLineBuf[yodel_fw::YODEL_SERIAL_LINE_MAX];
 static size_t serialLineLen = 0;
 static bool serialLineOverflow = false;
@@ -145,13 +146,13 @@ static void applyRadioConfig(const yodel_fw::BleRadioConfig& cfg) {
 }
 
 static void printSerialStatus() {
-  char buf[240];
+  char buf[260];
   const uint32_t freqKhz = static_cast<uint32_t>(activeConfig.freqMhz * 1000.0f + 0.5f);
   const uint16_t bwKhz = static_cast<uint16_t>(activeConfig.bwKhz + 0.5f);
   int n = snprintf(
       buf,
       sizeof(buf),
-      "YSTAT,READY=%d,ERR=%d,FREQ=%lu,SF=%u,BW=%u,TXP=%d,RELAY=%d,RELAYED=%lu,RX=%lu,TX=%lu,QDROP=%lu,CAD=%d,CADP=%lu,CADD=%lu,RX10=%lu,TX10=%lu\n",
+      "YSTAT,READY=%d,ERR=%d,FREQ=%lu,SF=%u,BW=%u,TXP=%d,RELAY=%d,RELAYED=%lu,RX=%lu,TX=%lu,QDROP=%lu,CAD=%d,CADP=%lu,CADD=%lu,RX10=%lu,TX10=%lu,CRCE=%lu,TS=%lu\n",
       radioReady ? 1 : 0,
       static_cast<int>(radioInitState),
       static_cast<unsigned long>(freqKhz),
@@ -167,7 +168,9 @@ static void printSerialStatus() {
       static_cast<unsigned long>(cadScheduler.cadPeeks()),
       static_cast<unsigned long>(cadScheduler.cadDetects()),
       static_cast<unsigned long>(cadScheduler.sf10RxCount()),
-      static_cast<unsigned long>(cadScheduler.sf10TxCount()));
+      static_cast<unsigned long>(cadScheduler.sf10TxCount()),
+      static_cast<unsigned long>(serialCrcErrors),
+      static_cast<unsigned long>(millis()));
   if (n > 0) {
     serialWriteNonBlocking(buf, static_cast<size_t>(n));
   }
@@ -221,12 +224,22 @@ static void handleSerialLine(const char* line) {
                                  : static_cast<uint8_t>(yodel_fw::RfModemTier::FAST_SF7);
         taskENTER_CRITICAL();
         bool queued = txQueue.push(cmd.packet, cmd.packetLen, true, tier);
+        const size_t qDepth = txQueue.size();
         taskEXIT_CRITICAL();
         if (!queued) {
           const char* err = "YERR,TX_QUEUE_FULL\n";
           serialWriteNonBlocking(err, strlen(err));
+        } else {
+          int n = snprintf(resp, sizeof(resp), "YOK,Q,%u,8\n", static_cast<unsigned>(qDepth));
+          if (n > 0) serialWriteNonBlocking(resp, static_cast<size_t>(n));
         }
       }
+      break;
+    }
+    case yodel_fw::SerialCmdKind::CRC_ERROR: {
+      serialCrcErrors++;
+      const char* err = "YERR,BAD_CRC\n";
+      serialWriteNonBlocking(err, strlen(err));
       break;
     }
     case yodel_fw::SerialCmdKind::INVALID: {
@@ -440,8 +453,13 @@ void loop() {
         txPacketCount++;
         digitalWrite(YODEL_LED_PIN, HIGH);
         if (txInFlightFromSerial) {
-          char ack[40];
-          int n = snprintf(ack, sizeof(ack), "YOK,TX,%u\n", static_cast<unsigned>(txInFlightLen));
+          char ack[56];
+          int n = snprintf(
+              ack,
+              sizeof(ack),
+              "YOK,TX,%u,%lu\n",
+              static_cast<unsigned>(txInFlightLen),
+              static_cast<unsigned long>(nowMs));
           if (n > 0) serialWriteNonBlocking(ack, static_cast<size_t>(n));
         }
         if (cadScheduler.onTxComplete(nowMs)) {
@@ -477,9 +495,13 @@ void loop() {
           const int16_t rssi = static_cast<int16_t>(radio.getRSSI());
           const float snr = radio.getSNR();
 
+          const uint8_t rxSf =
+              (rxTier == yodel_fw::RfModemTier::DEEP_SF10)
+                  ? yodel_fw::YODEL_DEEP_SF
+                  : activeConfig.sf;
           char rxLine[yodel_fw::YODEL_SERIAL_LINE_MAX];
-          size_t rxLineLen =
-              yodel_fw::formatSerialRxLine(rssi, snr, rawBuf, len, rxLine, sizeof(rxLine));
+          size_t rxLineLen = yodel_fw::formatSerialRxFrame(
+              nowMs, rxSf, rssi, snr, rawBuf, len, rxLine, sizeof(rxLine));
           if (rxLineLen > 0) {
             serialWriteNonBlocking(rxLine, rxLineLen);
           }
