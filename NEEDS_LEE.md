@@ -6,10 +6,7 @@
 
 ## 🔴 High-Priority Decisions (Reply Anytime to Steer the Grind)
 
-- [ ] **Google Play 1-Time Manual First `.aab` Upload (`com.yodelchat.app`)**
-  - **iOS TestFlight is LIVE (`VALID`)!** `v0.1.0 (1)` (`com.yodelchat.app`) passed Apple processing with zero compliance issues.
-  - **Android `v0.1.0 (2)` `.aab` built cleanly on EAS**, and `Mobile Store Upload` verified our Play Service Account — Google Play simply requires the **very first `.aab`** for a brand-new package name (`com.yodelchat.app`) to be uploaded manually once in Play Console (Internal testing → Create new release) before automated Play API uploads can target it.
-  - Signed `.aab` is downloaded and ready at `/home/linked/Downloads/yodel-v0.1.0-build2-com.yodelchat.app.aab` (if draft app `4974479423147131980` is locked to `net.boundcorp.yodel`, create a fresh Play draft for `com.yodelchat.app` and grant `yodel-play-release` app-level release access). Once that first `.aab` is uploaded once, all future Play Internal releases are 100% automated!
+*(Zero open high-priority blockers — both iOS TestFlight `v0.1.0 (1)` and Google Play Internal Testing `v0.1.0 (2)` are LIVE and 100% CI-automated!)*
 
 ---
 
@@ -33,6 +30,8 @@
 ---
 
 ## ✅ Resolved Decisions
+- **2026-12-29 (Google Play Internal Testing LIVE & Play CI API Verified for `com.yodelchat.app`):**
+  - Created fresh Play listing **Yodel Chat** bound to `com.yodelchat.app`, uploaded `v0.1.0 (2)` (`completed` on `internal` track), and verified live Google Play Developer API read/write edit access (`POST /edits` 200, `GET /tracks` 200). Both TestFlight and Play Internal releases are now 100% CI-automated!
 - **2026-12-28 (First Production EAS Builds + Live iOS TestFlight `v0.1.0 (1)`):**
   - Minted, SOPS-archived, and wired both EAS remote signing credentials (Android upload keystore + Apple `IOS_DISTRIBUTION` cert & `IOS_APP_STORE` profile with `EXPO_NO_CAPABILITY_SYNC=1`).
   - Built both **iOS `v0.1.0 (1)`** and **Android `v0.1.0 (2)`** cleanly on EAS `production` (`boundcorp/yodel@d5df28e`), and uploaded iOS `v0.1.0 (1)` to **App Store Connect / TestFlight (`VALID`)**.
