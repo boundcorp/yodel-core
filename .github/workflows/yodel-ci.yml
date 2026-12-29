@@ -153,3 +153,19 @@ jobs:
           assert opened_me is not None and opened_me[1] == me_pl
           print("PYTHON_PROTOCOL_CRYPTO_TEST PASS")
           PY
+
+  server-auth-v3-tests:
+    name: Yodel Base Server Auth & Identity v3 Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install django cryptography
+      - name: Run Django Auth & Identity v3 test suite
+        working-directory: server
+        run: |
+          TMP_DATA="$(mktemp -d)"
+          YODEL_DATA_DIR="$TMP_DATA" python3 manage.py test yodel_django --verbosity=2
+          rm -rf "$TMP_DATA"

@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import Crew, ServerConfig
+from .models import Crew, CrewRosterEpoch, IdentityHandle, ServerConfig
 
 
 @admin.register(ServerConfig)
@@ -13,3 +13,15 @@ class CrewAdmin(admin.ModelAdmin):
     list_filter = ("is_public",)
     search_fields = ("name", "slug", "owner__username")
     filter_horizontal = ("members",)
+
+
+@admin.register(IdentityHandle)
+class IdentityHandleAdmin(admin.ModelAdmin):
+    list_display = ("handle", "user_pub_hex", "django_user", "updated_at")
+    search_fields = ("handle", "user_pub_hex")
+
+
+@admin.register(CrewRosterEpoch)
+class CrewRosterEpochAdmin(admin.ModelAdmin):
+    list_display = ("crew", "key_epoch", "bot_stt_invited", "owner_pub_hex", "updated_at")
+    list_filter = ("bot_stt_invited",)

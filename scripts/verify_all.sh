@@ -37,7 +37,7 @@ step() {
   echo "================================================================"
 }
 
-step "1/5 Brand & Copy Positioning Lint (Zero Mountain/Snowboard Copy)"
+step "1/6 Brand & Copy Positioning Lint (Zero Mountain/Snowboard Copy)"
 if grep -rnEi "snowboard|skiing|chairlift|gondola|apres|backcountry|powder|alpine|slopestyle|mountain|resort|lift line" \
   "$ROOT_DIR/frontend/src" "$ROOT_DIR/pebble/src"; then
   echo "FAIL: Found banned legacy mountain/snowboard copy in frontend/pebble!" >&2
@@ -45,7 +45,7 @@ if grep -rnEi "snowboard|skiing|chairlift|gondola|apres|backcountry|powder|alpin
 fi
 echo "PASS: frontend/src and pebble/src copy clean."
 
-step "2/5 Frontend Vite Portable Builds (Octo '/' & GitHub Pages '/yodel/')"
+step "2/6 Frontend Vite Portable Builds (Octo '/' & GitHub Pages '/yodel/')"
 (
   cd "$ROOT_DIR/frontend"
   npm run build
@@ -57,7 +57,7 @@ step "2/5 Frontend Vite Portable Builds (Octo '/' & GitHub Pages '/yodel/')"
 )
 echo "PASS: Frontend builds verified for both '/' and '/yodel/'."
 
-step "3/5 Pebble Watchapp Schema & Host C11 Sim (-Wall -Wextra -Werror)"
+step "3/6 Pebble Watchapp Schema & Host C11 Sim (-Wall -Wextra -Werror)"
 python3 - "$ROOT_DIR/pebble" <<'PY'
 import json, pathlib, sys
 pdir = pathlib.Path(sys.argv[1])
@@ -81,7 +81,7 @@ gcc -std=c11 -Wall -Wextra -Werror -O2 -DPBL_ROUND \
 /tmp/yodel_pebble_sim_test_round
 rm -f /tmp/yodel_pebble_sim_test /tmp/yodel_pebble_sim_test_round
 
-step "4/5 T1000-E Firmware Host C++17 Relay & Serial Bridge Tests (-Wall -Wextra -Werror)"
+step "4/6 T1000-E Firmware Host C++17 Relay & Serial Bridge Tests (-Wall -Wextra -Werror)"
 g++ -std=c++17 -Wall -Wextra -Werror -O2 \
   -I"$ROOT_DIR/firmware/t1000e/include" \
   "$ROOT_DIR/firmware/t1000e/tests/test_relay_core.cpp" \
@@ -89,7 +89,7 @@ g++ -std=c++17 -Wall -Wextra -Werror -O2 \
 /tmp/yodel_test_relay_core
 rm -f /tmp/yodel_test_relay_core
 
-step "5/5 Python Protocol Crypto & T1000-E Bench Rig Check"
+step "5/6 Python Protocol Crypto & T1000-E Bench Rig Check"
 python3 -m py_compile "$ROOT_DIR/scripts/peer_sim.py" "$ROOT_DIR/scripts/t1000e_bench.py"
 python3 "$ROOT_DIR/scripts/t1000e_bench.py" self-test
 python3 - "$ROOT_DIR/scripts" <<'PY'
@@ -124,6 +124,14 @@ opened_me = ps.open_packet("open-mesh", me_wire)
 assert opened_me is not None and opened_me[1] == me_pl
 print("PYTHON_PROTOCOL_CRYPTO_TEST PASS (BEACON+GPS + LOCATION_PIN + MEDIA_CHUNK/END blind-relay + wrong-key reject)")
 PY
+
+step "6/6 Yodel Base Server Auth & Identity v3 Tests (Django + Ed25519/X25519)"
+(
+  TMP_DATA="$(mktemp -d)"
+  trap 'rm -rf "$TMP_DATA"' EXIT
+  cd "$ROOT_DIR/server"
+  YODEL_DATA_DIR="$TMP_DATA" python3 manage.py test yodel_django --verbosity=2
+)
 
 if [[ "$BUILD_UF2" -eq 1 ]]; then
   step "Bonus: T1000-E ARM nRF52840 Firmware Builds (PlatformIO)"

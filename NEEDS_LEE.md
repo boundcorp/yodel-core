@@ -6,13 +6,11 @@
 
 ## 🔴 High-Priority Decisions (Reply Anytime to Steer the Grind)
 
-- [ ] **Store CI Credentials (Before First TestFlight / Play Internal Track Upload — `boundcorp/yodel#1` Merged)**
-  - Already wired & SOPS-archived: `com.yodelchat.app` across ASC (`6853367063`), Play draft (`4974479423147131980`), Firebase (`yodel-boundcorp`), EAS (`@boundcorp/yodel` `98e2882e-e3b6-4117-bad4-cc934d537216`), `GOOGLE_SERVICES_JSON` & `GOOGLE_SERVICE_INFO_PLIST`, and `.sops.yaml` backups.
-  - Remaining 1-time owner mint steps (all archived into `boundcorp/yodel/secrets/*.secrets.json` per `docs/release-ci.md`):
-    1. Mint Expo robot (`yodel-ci`) on `boundcorp`, add `EXPO_TOKEN` to GitHub env `mobile-release` (`main`-only), SOPS-archive to `secrets/expo-robot-token.secrets.json`.
-    2. Mint ASC Team API key (`Yodel CI Release`, App Manager), attach in EAS iOS submit credentials, SOPS-archive to `secrets/asc-api-key.secrets.json`.
-    3. Mint app-level Play internal-track service account on Play app `4974479423147131980`, attach in EAS Android submit credentials, SOPS-archive to `secrets/play-release-service-account.secrets.json`.
-    4. Reuse existing BoundCorp team APNs `.p8` key in Firebase iOS push settings + configure `eas credentials` signing & FCM v1 key.
+- [ ] **Store CI Credentials (2 of 4 Done — Remaining Before First TestFlight / Play Internal Track Upload)**
+  - Already wired & SOPS-archived: `com.yodelchat.app` across ASC (`6853367063`), Play draft (`4974479423147131980`), Firebase (`yodel-boundcorp`), EAS (`@boundcorp/yodel` `98e2882e-e3b6-4117-bad4-cc934d537216`), `GOOGLE_SERVICES_JSON` & `GOOGLE_SERVICE_INFO_PLIST`, **Expo `yodel-ci` robot `EXPO_TOKEN` + GitHub `mobile-release` (`main`-only) env (`secrets/expo-robot-token.secrets.json`)**, and **ASC Team API Key `Yodel CI Release` (`H9BS4GX3US`, `secrets/asc-api-key.secrets.json`)**.
+  - Remaining 1-time steps:
+    1. Approve browser download of `yodel-play-release` JSON key (GCP `yodel-boundcorp`, already in progress in browser pane) → invite app-level only on Play `4974479423147131980` → SOPS-archive to `secrets/play-release-service-account.secrets.json` + link in `eas credentials -p android`.
+    2. Link `asc-api-key.secrets.json` in `eas credentials -p ios` (`EXPO_NO_CAPABILITY_SYNC=1`) + reuse existing BoundCorp team `5YVSV2SDT4` APNs `.p8` key in Firebase iOS push settings (`1:184053865429:ios:da550cf738585a94e73b5c`).
 
 ---
 
