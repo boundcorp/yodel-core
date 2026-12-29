@@ -420,7 +420,6 @@
     #mapWrap { display: none; flex-direction: column; gap: 8px; }
     #mapWrap.active { display: flex; }
     #map { width: 100%; height: 480px; border-radius: 12px; border: 1px solid var(--border); background: #0f1722; }
-    html[data-theme="dark"] .leaflet-tile-pane { filter: brightness(0.76) contrast(1.12) saturate(0.85); }
     .map-hint { font-family: ui-monospace, monospace; font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; }
 
     /* Lightbox */
@@ -741,6 +740,7 @@ themeBtn.onclick = () => {
   document.documentElement.dataset.theme = next;
   localStorage.setItem('yodel_theme', next);
   syncThemeBtn();
+  if (tileLayer) tileLayer.setUrl(cartoTileUrl());
 };
 
 // --- Play/Pause & Cues toggles ---
@@ -956,8 +956,16 @@ function playClipChunks(chunks) {
 
 // --- Leaflet Crew Map ---
 let map = null;
+let tileLayer = null;
 const peerMarkers = new Map();
 const pinMarkers = [];
+
+function cartoTileUrl() {
+  const isLight = document.documentElement.dataset.theme === 'light';
+  return isLight
+    ? 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png'
+    : 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
+}
 
 function initMap() {
   if (map) {
@@ -965,9 +973,10 @@ function initMap() {
     return;
   }
   map = L.map('map', { zoomControl: true }).setView([39.56, -119.81], 13);
-  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19,
-    attribution: '&copy; OpenStreetMap',
+  tileLayer = L.tileLayer(cartoTileUrl(), {
+    subdomains: 'abcd',
+    maxZoom: 20,
+    attribution: '&copy; OpenStreetMap &copy; CARTO',
   }).addTo(map);
   map.on('mousemove', (e) => {
     document.getElementById('mapCoords').textContent = `${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)}`;
