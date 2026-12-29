@@ -6,11 +6,11 @@
 
 ## 🔴 High-Priority Decisions (Reply Anytime to Steer the Grind)
 
-- [ ] **Store CI Credentials (2 of 4 Done — Remaining Before First TestFlight / Play Internal Track Upload)**
-  - Already wired & SOPS-archived: `com.yodelchat.app` across ASC (`6853367063`), Play draft (`4974479423147131980`), Firebase (`yodel-boundcorp`), EAS (`@boundcorp/yodel` `98e2882e-e3b6-4117-bad4-cc934d537216`), `GOOGLE_SERVICES_JSON` & `GOOGLE_SERVICE_INFO_PLIST`, **Expo `yodel-ci` robot `EXPO_TOKEN` + GitHub `mobile-release` (`main`-only) env (`secrets/expo-robot-token.secrets.json`)**, and **ASC Team API Key `Yodel CI Release` (`H9BS4GX3US`, `secrets/asc-api-key.secrets.json`)**.
-  - Remaining 1-time steps:
-    1. Approve browser download of `yodel-play-release` JSON key (GCP `yodel-boundcorp`, already in progress in browser pane) → invite app-level only on Play `4974479423147131980` → SOPS-archive to `secrets/play-release-service-account.secrets.json` + link in `eas credentials -p android`.
-    2. Link `asc-api-key.secrets.json` in `eas credentials -p ios` (`EXPO_NO_CAPABILITY_SYNC=1`) + reuse existing BoundCorp team `5YVSV2SDT4` APNs `.p8` key in Firebase iOS push settings (`1:184053865429:ios:da550cf738585a94e73b5c`).
+- [ ] **First Live TestFlight + Play Internal Build Gate (Ready Whenever You Say "Go")**
+  - All 4 Store CI credentials are minted, SOPS-archived in private `boundcorp/yodel/secrets/`, and wired into GitHub (`mobile-release`), EAS, and Firebase (see private `boundcorp/yodel/docs/release-ci.md`).
+  - Before the first live `Mobile EAS Build` (`mode=build`, `profile=production`):
+    1. **Play Draft Package Check:** Confirm on first `.aab` upload whether the existing Play draft binds `com.yodelchat.app` cleanly or needs a fresh draft app.
+    2. **Remote Signing Init:** First `eas credentials` / `eas build` run initializes EAS-managed Android upload keystore + iOS distribution cert/profile (`EXPO_NO_CAPABILITY_SYNC=1`). Say the word whenever you want to cut the first TestFlight + Play Internal build!
 
 ---
 
@@ -34,6 +34,8 @@
 ---
 
 ## ✅ Resolved Decisions
+- **2026-12-28 (Store CI Credentials — All 4/4 Minted, SOPS-Archived & Wired):**
+  - Expo CI robot token (`mobile-release` env), App Store Connect Team API Key (`App Manager`), Google Play Release Service Account (app-level Play release rights only), and Firebase iOS APNs `.p8` key are all wired and SOPS-archived in private `boundcorp/yodel/secrets/` (full details in private `boundcorp/yodel/docs/release-ci.md`).
 - **2026-12-28 (Auth & Identity v3 Architecture — Full 7-Branch `/grill-me`, Spec: `docs/auth-and-identity.md`):**
   - **Q1 (Root Anchor):** Keypair-first (`userEd25519` in Android Keystore / iOS Secure Enclave) with optional server/handle binding — works 100% off-grid with zero signup.
   - **Q2 (Multi-Device & Browser):** Dual-mode — Delegated per-device keys (`deviceEd25519` signed by root) + WhatsApp Web–style QR pairing (X25519 crew key transfer, individually revocable, no passwords), plus optional Django password/Passkey on Yodel Base for admin break-glass & browser-only users.
