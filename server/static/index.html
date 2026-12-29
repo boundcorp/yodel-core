@@ -431,12 +431,15 @@
       <div class="stack">
         <section class="card">
           <div class="sec-label">
-            <span>CREW CHANNELS (🔒 PRIVATE DEFAULT)</span>
-            <span id="phoneCountLabel">PHONES: 0</span>
+            <span>CREW CHANNELS</span>
+            <span style="display:flex;align-items:center;gap:8px">
+              <button id="crewVisBtn" class="icon-btn" style="padding:3px 8px;font-size:10px" title="Toggle crew Private / Public visibility at the server level">🔒 PRIVATE CREW</button>
+              <span id="phoneCountLabel">PHONES: 0</span>
+            </span>
           </div>
           <div id="roomsGrid" class="rooms"></div>
           <div id="publicDirWrap" style="margin-top:10px;display:none">
-            <div class="sec-label" style="margin-bottom:6px"><span>🌐 PUBLIC BROADCASTS ON THIS SERVER</span></div>
+            <div class="sec-label" style="margin-bottom:6px"><span>🌐 PUBLIC CREWS ON THIS SERVER</span></div>
             <div id="publicDirList" class="roster"></div>
           </div>
         </section>
@@ -552,12 +555,13 @@
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
 <script>
 const ROOMS = [
-  { id: 101, name: '#MAIN', isPublic: false },
-  { id: 102, name: '#SQUAD', isPublic: false },
-  { id: 103, name: '#CAMP', isPublic: false },
-  { id: 104, name: '#LONG-RANGE', isPublic: false },
+  { id: 101, name: '#MAIN' },
+  { id: 102, name: '#SQUAD' },
+  { id: 103, name: '#CAMP' },
+  { id: 104, name: '#LONG-RANGE' },
 ];
 let serverName = 'Yodel Base';
+let crewIsPublic = false;
 const RIDER_COLORS = ['#2ceaa3', '#38bdf8', '#f59e0b', '#c084fc', '#fb7185', '#34d399', '#60a5fa'];
 const roomName = (id) => (ROOMS.find(r => r.id === id)?.name || `#${id}`);
 const riderColor = (sid) => RIDER_COLORS[Math.abs(sid || 0) % RIDER_COLORS.length];
@@ -639,7 +643,7 @@ cuesBtn.onclick = () => {
   cuesBtn.classList.toggle('ok', cuesEnabled);
 };
 
-// --- Crew QR Modal (with serverName + serverUrl + channel visibility!) ---
+// --- Crew QR Modal (with serverName + serverUrl + server-level Private/Public!) ---
 function buildCrewSyncUri() {
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   const srvUrl = `${proto}//${location.host}/ws`;
@@ -651,7 +655,8 @@ function buildCrewSyncUri() {
     mtxt: true,
     srvName: serverName,
     srvUrl,
-    rooms: ROOMS.map(r => r.isPublic ? [r.id, r.name, 1] : [r.id, r.name]),
+    srvPub: crewIsPublic ? 1 : 0,
+    rooms: ROOMS.map(r => [r.id, r.name]),
     wake: [],
   };
   const json = JSON.stringify(payload);
@@ -660,7 +665,7 @@ function buildCrewSyncUri() {
 }
 document.getElementById('qrBtn').onclick = () => {
   const { uri, srvUrl } = buildCrewSyncUri();
-  document.getElementById('qrServerMeta').textContent = `${serverName} · ${srvUrl}`;
+  document.getElementById('qrServerMeta').textContent = `${crewIsPublic ? '🌐 PUBLIC' : '🔒 PRIVATE'} · ${serverName} · ${srvUrl}`;
   document.getElementById('qrUriText').textContent = uri;
   const wrap = document.getElementById('qrCanvasWrap');
   wrap.innerHTML = '';
@@ -675,25 +680,32 @@ document.getElementById('qrBtn').onclick = () => {
   document.getElementById('qrModal').classList.add('open');
 };
 
-// --- Rooms UI (with 🔒 Private / 🌐 Public toggle) ---
+// --- Server-level Private / Public Crew Toggle ---
+const crewVisBtn = document.getElementById('crewVisBtn');
+crewVisBtn.onclick = () => {
+  crewIsPublic = !crewIsPublic;
+  crewVisBtn.textContent = crewIsPublic ? '🌐 PUBLIC CREW' : '🔒 PRIVATE CREW';
+  crewVisBtn.classList.toggle('ok', crewIsPublic);
+  if (ws && ws.readyState === 1) {
+    ws.send(JSON.stringify({
+      action: 'set_channel_visibility',
+      roomId: 101,
+      name: `${serverName} (${ROOMS.length} ch)`,
+      isPublic: crewIsPublic,
+    }));
+  }
+};
+
+// --- Rooms UI (all channels inherit server Private/Public context) ---
 const roomsGrid = document.getElementById('roomsGrid');
 function renderRooms() {
   roomsGrid.innerHTML = '';
   for (const r of ROOMS) {
-    const btn = document.createElement('div');
+    const btn = document.createElement('button');
     btn.className = 'room-btn' + (r.id === activeRoomId ? ' active' : '');
     const unread = unreadByRoom.get(r.id) || 0;
-    btn.innerHTML = `<span style="display:flex;align-items:center;gap:5px">${r.isPublic ? '🌐' : '🔒'} ${r.name}</span><span class="vis-toggle" title="Toggle Private / Public broadcast" style="font-family:ui-monospace,monospace;font-size:9px;padding:2px 5px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:${r.isPublic ? 'var(--live)' : 'var(--muted)'}">${r.isPublic ? 'PUBLIC' : 'PRIV'}</span><span class="unread-badge ${unread ? 'show' : ''}">${unread}</span>`;
-    btn.onclick = (ev) => {
-      if (ev.target.classList.contains('vis-toggle')) {
-        ev.stopPropagation();
-        r.isPublic = !r.isPublic;
-        if (ws && ws.readyState === 1) {
-          ws.send(JSON.stringify({ action: 'set_channel_visibility', roomId: r.id, name: r.name, isPublic: r.isPublic }));
-        }
-        renderRooms();
-        return;
-      }
+    btn.innerHTML = `<span>${r.name}</span><span class="room-id">${r.id}</span><span class="unread-badge ${unread ? 'show' : ''}">${unread}</span>`;
+    btn.onclick = () => {
       activeRoomId = r.id;
       unreadByRoom.set(r.id, 0);
       localStorage.setItem('yodel_room', String(r.id));
