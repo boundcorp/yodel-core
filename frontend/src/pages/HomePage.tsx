@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 
+import { AppScreenshotShowcase } from '../components/AppScreenshotShowcase';
 import { ArqLiveDemo } from '../components/ArqLiveDemo';
 import { HeroMeshDiagram } from '../components/HeroMeshDiagram';
 import { assetUrl } from '../utils/assetUrl';
@@ -106,6 +107,9 @@ export function HomePage({ daylight }: { daylight: boolean }) {
 
         <HeroMeshDiagram />
       </section>
+
+      {/* Real Annotated Mobile App Showcase */}
+      <AppScreenshotShowcase />
 
       {/* Interactive Unified Yodel-ARQ Demo */}
       <ArqLiveDemo />
