@@ -40,10 +40,14 @@ from django.http import parse_cookie
 
 from yodel_django.background_stt import BACKGROUND_STT
 from yodel_django.config_loader import sync_toml_to_db
-from yodel_django.models import Crew, ServerConfig
+from yodel_django.identity_v3 import verify_session_token
+from yodel_django.models import Crew, IdentityHandle, ServerConfig
 from yodel_django.rf_gateway import RF_GATEWAY, SWARM_NACK_CACHE
 from yodel_django.views import _get_bot_identity
 from yodel_django.ws_security import (
+    authorize_console_ws,
+    authorize_raw_ws,
+    extract_ws_bearer_token,
     is_allowed_console_origin,
     is_valid_raw_ws_packet,
     is_valid_topic,
@@ -120,22 +124,51 @@ class AsgiWebSocketAdapter:
 
 
 @sync_to_async
-def _authenticate_ws_cookie(cookie_header: str):
+def _authenticate_ws_request(cookie_header: str, bearer_token: Optional[str]):
     cfg = ServerConfig.objects.select_related("owner").first()
     require_auth = cfg.require_browser_auth if cfg else True
-    if not cookie_header:
-        return None, require_auth, cfg
-    cookies = parse_cookie(cookie_header)
-    session_key = cookies.get(django_settings.SESSION_COOKIE_NAME)
-    if not session_key:
-        return None, require_auth, cfg
-    store = SessionStore(session_key=session_key)
-    uid = store.get("_auth_user_id")
-    if not uid:
-        return None, require_auth, cfg
-    User = get_user_model()
-    user = User.objects.filter(pk=uid, is_active=True).first()
-    return user, require_auth, cfg
+    auth_mode = cfg.auth_mode if cfg else ServerConfig.AUTH_MODE_OPEN_KEYPAIR
+
+    cookie_user = None
+    if cookie_header:
+        cookies = parse_cookie(cookie_header)
+        session_key = cookies.get(django_settings.SESSION_COOKIE_NAME)
+        if session_key:
+            store = SessionStore(session_key=session_key)
+            uid = store.get("_auth_user_id")
+            if uid:
+                User = get_user_model()
+                cookie_user = User.objects.filter(pk=uid, is_active=True).first()
+
+    bearer_ident = None
+    bound_user = None
+    if bearer_token:
+        bearer_ident = verify_session_token(django_settings.SECRET_KEY, bearer_token)
+        if bearer_ident:
+            ih = (
+                IdentityHandle.objects.select_related("django_user")
+                .filter(user_pub_hex=bearer_ident["sub"])
+                .first()
+            )
+            if ih and ih.django_user:
+                bound_user = ih.django_user
+
+    # In OPEN_KEYPAIR mode, a verified Bearer token without a local Django binding is still active;
+    # if a binding exists, respect django_user.is_active so admin revocation works immediately!
+    if bound_user is not None:
+        bound_user_active = bool(bound_user.is_active)
+    else:
+        bound_user_active = (auth_mode == ServerConfig.AUTH_MODE_OPEN_KEYPAIR)
+
+    return {
+        "cfg": cfg,
+        "require_auth": require_auth,
+        "auth_mode": auth_mode,
+        "cookie_user": cookie_user,
+        "bearer_ident": bearer_ident,
+        "bound_user": bound_user,
+        "bound_user_active": bound_user_active,
+    }
 
 
 @sync_to_async
@@ -154,11 +187,27 @@ def _get_public_crews_payload() -> list:
 
 
 async def _handle_raw_ws(scope, receive, send):
-    qs = urllib.parse.parse_qs(scope.get("query_string", b"").decode("utf-8"))
+    raw_qs = scope.get("query_string", b"")
+    qs = urllib.parse.parse_qs(raw_qs.decode("utf-8", errors="ignore"))
     topic = (qs.get("topic", [""])[0] or "").strip().lower()
     if not is_valid_topic(topic):
         await send({"type": "websocket.close", "code": 4400})
         return
+
+    headers = scope.get("headers", [])
+    cookie_header = "; ".join(v.decode("latin1") for k, v in headers if k.lower() == b"cookie")
+    bearer_token = extract_ws_bearer_token(headers, raw_qs)
+    auth = await _authenticate_ws_request(cookie_header, bearer_token)
+    if not authorize_raw_ws(
+        auth["auth_mode"],
+        cookie_user_active=auth["cookie_user"] is not None,
+        bearer_verified=auth["bearer_ident"] is not None,
+        bound_user_active=auth["bound_user_active"],
+    ):
+        print(f"[yodel-base] /ws auth rejected (auth_mode={auth['auth_mode']})", flush=True)
+        await send({"type": "websocket.close", "code": 4401})
+        return
+
     await send({"type": "websocket.accept"})
     adapter = AsgiWebSocketAdapter(send)
     yodel_base.BROKER.add_raw(topic, adapter)
@@ -238,18 +287,34 @@ async def _handle_console_ws(scope, receive, send):
         if k.lower() == b"cookie"
     ]
     cookie_header = "; ".join(cookie_parts)
-    user, require_auth, cfg = await _authenticate_ws_cookie(cookie_header)
-    if require_auth and user is None:
+    bearer_token = extract_ws_bearer_token(headers, scope.get("query_string", b""))
+    auth = await _authenticate_ws_request(cookie_header, bearer_token)
+    user = auth["cookie_user"] or (auth["bound_user"] if auth["bound_user_active"] else None)
+    cfg = auth["cfg"]
+    if not authorize_console_ws(
+        require_browser_auth=auth["require_auth"],
+        auth_mode=auth["auth_mode"],
+        cookie_user_active=auth["cookie_user"] is not None,
+        bearer_verified=auth["bearer_ident"] is not None,
+        bound_user_active=auth["bound_user_active"],
+    ):
         present_names = sorted(parse_cookie(cookie_header).keys()) if cookie_header else []
-        print(f"[yodel-base] /console-ws auth rejected (cookies present: {present_names})", flush=True)
+        print(f"[yodel-base] /console-ws auth rejected (mode={auth['auth_mode']}, cookies={present_names})", flush=True)
         await send({"type": "websocket.close", "code": 4401})
         return
 
     await send({"type": "websocket.accept"})
     adapter = AsgiWebSocketAdapter(send)
+    display_name = (
+        user.username
+        if user
+        else (auth["bearer_ident"].get("handle") or f"KEY-{auth['bearer_ident']['sub'][:4]}")
+        if auth["bearer_ident"]
+        else "BASE-DESK"
+    )
     sess = yodel_base.ConsoleSession(
         ws=adapter,
-        callsign=(user.username.upper()[:16] if user else "BASE-DESK"),
+        callsign=display_name.upper()[:16],
         encoder=yodel_base.OPUS.new_encoder(8000),
         decoder=yodel_base.OPUS.new_decoder(),
     )

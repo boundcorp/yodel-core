@@ -29,6 +29,7 @@ from .models import (
     AuthChallenge,
     Crew,
     CrewRosterEpoch,
+    EnrollmentToken,
     IdentityHandle,
     PairingSession,
     ServerConfig,
@@ -96,6 +97,7 @@ def _login_context(request: HttpRequest, cfg: ServerConfig, **extra) -> dict:
     ctx = {
         "server_name": cfg.name,
         "server_owner": cfg.owner.username if cfg.owner else "admin",
+        "auth_mode": cfg.auth_mode,
         "allow_registration": cfg.allow_registration,
         "ws_url": _build_ws_url(request),
         "opus_ready": bool(stats.get("opus")),
@@ -204,6 +206,7 @@ def onboarding_status_view(request: HttpRequest) -> JsonResponse:
             "ok": True,
             "serverName": cfg.name,
             "serverOwner": cfg.owner.username if cfg.owner else None,
+            "authMode": cfg.auth_mode,
             "requireBrowserAuth": cfg.require_browser_auth,
             "allowRegistration": cfg.allow_registration,
             "allowPublicCrews": cfg.allow_public_crews,
@@ -242,6 +245,7 @@ def server_info_view(_request: HttpRequest) -> JsonResponse:
         {
             "serverName": cfg.name,
             "serverOwner": cfg.owner.username if cfg.owner else None,
+            "authMode": cfg.auth_mode,
             "requireBrowserAuth": cfg.require_browser_auth,
             "allowPublicCrews": cfg.allow_public_crews,
             "publicCrews": pub_crews,
@@ -504,6 +508,118 @@ def auth_verify_view(request: HttpRequest) -> JsonResponse:
             "deviceId": ch.device_id,
             "handle": bound_handle,
             "fingerprint": short_fingerprint(user_pub),
+        }
+    )
+
+
+@require_http_methods(["POST"])
+def enroll_create_view(request: HttpRequest) -> JsonResponse:
+    """
+    Auth v2: Authenticated server admin/owner mints a 1-time Enrollment QR token for a local Django User.
+    Enables air-gapped LOCAL_ACCOUNTS servers (Taxi Dispatch / BLM County Radio) to bind phone Ed25519 keys
+    with zero Yodel Cloud dependency.
+    """
+    if not request.user.is_authenticated:
+        return JsonResponse({"error": "Authentication required"}, status=401)
+    cfg = _get_server_cfg()
+    is_admin = request.user.is_superuser or request.user.is_staff or (cfg.owner_id == request.user.id)
+    if not is_admin:
+        return JsonResponse({"error": "Server owner or staff permission required"}, status=403)
+    try:
+        body = json.loads(request.body.decode("utf-8") or "{}")
+    except json.JSONDecodeError:
+        return JsonResponse({"error": "Invalid JSON"}, status=400)
+
+    username = str(body.get("username", "")).strip()
+    label = str(body.get("label", "")).strip()[:64]
+    ttl_min = max(1, min(1440, int(body.get("expiresInMinutes", 30))))
+    User = get_user_model()
+    target_user = User.objects.filter(username=username, is_active=True).first() if username else request.user
+    if target_user is None:
+        return JsonResponse({"error": "Active local user not found"}, status=404)
+
+    tok = secrets.token_urlsafe(24)
+    expires_at = timezone.now() + datetime.timedelta(minutes=ttl_min)
+    EnrollmentToken.objects.create(
+        token=tok,
+        django_user=target_user,
+        created_by=request.user,
+        label=label or f"{target_user.username} Phone",
+        expires_at=expires_at,
+    )
+    ws_url = _build_ws_url(request)
+    enroll_uri = f"yodel://enroll/v2?srv={ws_url}&tok={tok}&user={target_user.username}"
+    return JsonResponse(
+        {
+            "ok": True,
+            "token": tok,
+            "username": target_user.username,
+            "serverName": cfg.name,
+            "authMode": cfg.auth_mode,
+            "enrollUri": enroll_uri,
+            "expiresInMinutes": ttl_min,
+        }
+    )
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+def enroll_redeem_view(request: HttpRequest) -> JsonResponse:
+    """
+    Auth v2: Mobile phone redeems a 1-time EnrollmentToken with its userEd25519 key + signed DeviceCert,
+    binding the device cryptographically to the local Django User and receiving a live server Bearer token.
+    """
+    try:
+        body = json.loads(request.body.decode("utf-8") or "{}")
+    except json.JSONDecodeError:
+        return JsonResponse({"error": "Invalid JSON"}, status=400)
+
+    tok = str(body.get("token", "")).strip()
+    cert_hex = str(body.get("deviceCertHex", "")).strip().lower()
+    if not tok or not cert_hex:
+        return JsonResponse({"error": "token and deviceCertHex required"}, status=400)
+
+    enroll = EnrollmentToken.objects.select_related("django_user").filter(token=tok).first()
+    if enroll is None or enroll.used or enroll.expires_at < timezone.now():
+        return JsonResponse({"error": "Enrollment token invalid, expired, or already used"}, status=404)
+    if not enroll.django_user.is_active:
+        return JsonResponse({"error": "Target user account is disabled"}, status=403)
+
+    try:
+        cert = DeviceCert.from_bytes(bytes.fromhex(cert_hex))
+    except ValueError:
+        cert = None
+    if cert is None or not cert.verify():
+        return JsonResponse({"error": "Invalid DeviceCert signature"}, status=400)
+
+    # Bind local handle & Django User to this phone's userEd25519 root key
+    handle = re.sub(r"[^a-z0-9._-]", "", enroll.django_user.username.lower())[:30] or f"user-{enroll.django_user.id}"
+    IdentityHandle.objects.update_or_create(
+        handle=handle,
+        defaults={
+            "user_pub_hex": cert.user_pub_hex,
+            "django_user": enroll.django_user,
+        },
+    )
+    enroll.used = True
+    enroll.bound_user_pub_hex = cert.user_pub_hex
+    enroll.save(update_fields=["used", "bound_user_pub_hex"])
+
+    session_token = issue_session_token(
+        secret_key=django_settings.SECRET_KEY,
+        user_pub_hex=cert.user_pub_hex,
+        device_pub_hex=cert.device_pub_hex,
+        device_id=cert.device_id,
+        handle=handle,
+    )
+    return JsonResponse(
+        {
+            "ok": True,
+            "username": enroll.django_user.username,
+            "handle": handle,
+            "userPubHex": cert.user_pub_hex,
+            "fingerprint": short_fingerprint(cert.user_pub),
+            "token": session_token,
         }
     )
 

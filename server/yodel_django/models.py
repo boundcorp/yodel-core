@@ -3,7 +3,16 @@ from django.db import models
 
 
 class ServerConfig(models.Model):
-    """Singleton server-level configuration & owner."""
+    """Singleton server-level configuration, owner, and sovereign Auth v2 mode."""
+
+    AUTH_MODE_OPEN_KEYPAIR = "OPEN_KEYPAIR"
+    AUTH_MODE_LOCAL_ACCOUNTS = "LOCAL_ACCOUNTS"
+    AUTH_MODE_CLOUD_FEDERATED = "CLOUD_FEDERATED"
+    AUTH_MODE_CHOICES = [
+        (AUTH_MODE_OPEN_KEYPAIR, "Open Keypair (Home / Trail Crew Base)"),
+        (AUTH_MODE_LOCAL_ACCOUNTS, "Local Django Accounts (Air-Gapped Org / Dispatch)"),
+        (AUTH_MODE_CLOUD_FEDERATED, "Yodel Cloud Federated (Optional Cloud SSO)"),
+    ]
 
     name = models.CharField(max_length=64, default="Yodel Base")
     owner = models.ForeignKey(
@@ -12,6 +21,18 @@ class ServerConfig(models.Model):
         null=True,
         blank=True,
         related_name="owned_yodel_servers",
+    )
+    auth_mode = models.CharField(
+        max_length=24,
+        choices=AUTH_MODE_CHOICES,
+        default=AUTH_MODE_OPEN_KEYPAIR,
+        help_text="Controls /ws access & phone enrollment policy for this server.",
+    )
+    cloud_issuer_url = models.CharField(
+        max_length=255,
+        blank=True,
+        default="https://cloud.yodelchat.com",
+        help_text="Trusted Yodel Cloud issuer URL when auth_mode=CLOUD_FEDERATED.",
     )
     require_browser_auth = models.BooleanField(default=True)
     allow_registration = models.BooleanField(default=False)
@@ -140,3 +161,33 @@ class CrewRosterEpoch(models.Model):
     def __str__(self) -> str:
         bot_tag = " [BOT_STT ON]" if self.bot_stt_invited else " [BLIND]"
         return f"{self.crew.slug} epoch={self.key_epoch}{bot_tag}"
+
+
+class EnrollmentToken(models.Model):
+    """
+    One-time admin-issued enrollment token binding a phone's userEd25519 root key
+    to a local Django User on air-gapped LOCAL_ACCOUNTS servers (zero Cloud sync).
+    """
+
+    token = models.CharField(max_length=64, unique=True)
+    django_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="yodel_enrollment_tokens",
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="created_yodel_enrollment_tokens",
+    )
+    label = models.CharField(max_length=64, blank=True, default="")
+    expires_at = models.DateTimeField()
+    used = models.BooleanField(default=False)
+    bound_user_pub_hex = models.CharField(max_length=64, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self) -> str:
+        state = "USED" if self.used else "ACTIVE"
+        return f"Enroll({self.django_user.username}) [{state}]"

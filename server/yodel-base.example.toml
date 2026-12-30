@@ -4,6 +4,9 @@
 [server]
 name = "Yodel Base"
 owner_username = "admin"
+# Auth v2 mode: OPEN_KEYPAIR (home/friends), LOCAL_ACCOUNTS (air-gapped dispatch/org), or CLOUD_FEDERATED
+auth_mode = "OPEN_KEYPAIR"
+cloud_issuer_url = "https://cloud.yodelchat.com"
 require_browser_auth = true
 allow_registration = false
 allow_public_crews = true

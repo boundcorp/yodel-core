@@ -339,6 +339,7 @@
 
       <div class="status-strip">
         <span class="pill">Owner: @{{ server_owner }}</span>
+        <span class="pill info">{{ auth_mode }}</span>
         <span class="pill {% if opus_ready %}ok{% endif %}">Opus {% if opus_ready %}✓{% else %}…{% endif %}</span>
         <span class="pill info">STT: {{ stt_status }}</span>
         {% if rf_connected %}<span class="pill ok">T1000-E RF ✓</span>{% endif %}

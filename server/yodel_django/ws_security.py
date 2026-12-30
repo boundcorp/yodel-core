@@ -6,7 +6,7 @@ import base64
 import binascii
 import json
 from typing import Iterable, Optional, Sequence, Tuple
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 MIN_RAW_WS_PACKET_BYTES = 24
 MAX_RAW_WS_PACKET_BYTES = 4096
@@ -107,3 +107,71 @@ def safe_decode_photo_base64(b64: str) -> Optional[bytes]:
     if not (0 < len(raw) <= MAX_PHOTO_RAW_BYTES):
         return None
     return raw
+
+
+def extract_ws_bearer_token(
+    headers: Sequence[Tuple[bytes, bytes]],
+    query_string: bytes = b"",
+) -> Optional[str]:
+    """Extract an Ed25519/Auth v2 Bearer token from `Authorization: Bearer ...` or `?token=...`."""
+    for k, v in headers:
+        if k.lower() == b"authorization":
+            val = v.decode("latin1").strip()
+            if val.lower().startswith("bearer "):
+                tok = val[7:].strip()
+                if tok:
+                    return tok
+    if query_string:
+        qs = parse_qs(query_string.decode("utf-8", errors="ignore"))
+        tok = (qs.get("token", [""])[0] or "").strip()
+        if tok:
+            return tok
+    return None
+
+
+def authorize_raw_ws(
+    auth_mode: str,
+    cookie_user_active: bool,
+    bearer_verified: bool,
+    bound_user_active: bool,
+) -> bool:
+    """
+    Auth v2 policy for `/ws?topic=<hex>`:
+    - OPEN_KEYPAIR: open blind relay (packet bounds & wire header still enforced).
+    - LOCAL_ACCOUNTS: requires an active local Django user (via cookie OR bound Ed25519 Bearer token).
+    - CLOUD_FEDERATED: requires an active local Django user OR a verified Bearer token (bound user must not be disabled).
+    """
+    mode = (auth_mode or "OPEN_KEYPAIR").upper()
+    if mode == "OPEN_KEYPAIR":
+        return True
+    if cookie_user_active:
+        return True
+    if mode == "LOCAL_ACCOUNTS":
+        return bearer_verified and bound_user_active
+    if mode == "CLOUD_FEDERATED":
+        return bearer_verified and bound_user_active
+    return False
+
+
+def authorize_console_ws(
+    require_browser_auth: bool,
+    auth_mode: str,
+    cookie_user_active: bool,
+    bearer_verified: bool,
+    bound_user_active: bool,
+) -> bool:
+    """
+    Auth v2 dual-auth policy for `/console-ws`:
+    Accepts BOTH active Django session cookies AND verified QR-paired Ed25519 Bearer tokens.
+    In LOCAL_ACCOUNTS mode, Bearer tokens must also map to an active bound Django user.
+    """
+    if not require_browser_auth and (auth_mode or "OPEN_KEYPAIR").upper() == "OPEN_KEYPAIR":
+        return True
+    if cookie_user_active:
+        return True
+    if not bearer_verified:
+        return False
+    if (auth_mode or "OPEN_KEYPAIR").upper() == "LOCAL_ACCOUNTS":
+        return bound_user_active
+    return bound_user_active
+

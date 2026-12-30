@@ -63,6 +63,14 @@ def sync_toml_to_db() -> ServerConfig:
     srv_sec = raw.get("server", {})
     srv_name = os.environ.get("YODEL_SERVER_NAME") or str(srv_sec.get("name", "Yodel Base")).strip()[:64] or "Yodel Base"
     owner_username = os.environ.get("YODEL_OWNER_USERNAME") or str(srv_sec.get("owner_username", "admin")).strip() or "admin"
+    raw_auth_mode = (os.environ.get("YODEL_AUTH_MODE") or str(srv_sec.get("auth_mode", ServerConfig.AUTH_MODE_OPEN_KEYPAIR))).strip().upper()
+    valid_modes = {
+        ServerConfig.AUTH_MODE_OPEN_KEYPAIR,
+        ServerConfig.AUTH_MODE_LOCAL_ACCOUNTS,
+        ServerConfig.AUTH_MODE_CLOUD_FEDERATED,
+    }
+    auth_mode = raw_auth_mode if raw_auth_mode in valid_modes else ServerConfig.AUTH_MODE_OPEN_KEYPAIR
+    cloud_issuer_url = (os.environ.get("YODEL_CLOUD_ISSUER_URL") or str(srv_sec.get("cloud_issuer_url", "https://cloud.yodelchat.com"))).strip()[:255]
     require_auth = bool(srv_sec.get("require_browser_auth", True))
     allow_reg = bool(srv_sec.get("allow_registration", False))
     allow_pub = bool(srv_sec.get("allow_public_crews", True))
@@ -75,6 +83,8 @@ def sync_toml_to_db() -> ServerConfig:
         srv_cfg = ServerConfig.objects.create(
             name=srv_name,
             owner=server_owner,
+            auth_mode=auth_mode,
+            cloud_issuer_url=cloud_issuer_url,
             require_browser_auth=require_auth,
             allow_registration=allow_reg,
             allow_public_crews=allow_pub,
@@ -87,6 +97,12 @@ def sync_toml_to_db() -> ServerConfig:
             changed = True
         if srv_cfg.name != srv_name:
             srv_cfg.name = srv_name
+            changed = True
+        if srv_cfg.auth_mode != auth_mode:
+            srv_cfg.auth_mode = auth_mode
+            changed = True
+        if srv_cfg.cloud_issuer_url != cloud_issuer_url:
+            srv_cfg.cloud_issuer_url = cloud_issuer_url
             changed = True
         if srv_cfg.require_browser_auth != require_auth:
             srv_cfg.require_browser_auth = require_auth

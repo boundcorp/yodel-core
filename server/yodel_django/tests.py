@@ -804,3 +804,112 @@ class OnboardingAndLoginUiTests(TestCase):
         self.assertIn("/api/pair/start", html)
         self.assertIn("DAYLIGHT", html)
         self.assertIn("CONNECT YODEL MOBILE APP", html)
+
+
+class AuthV2ServerModesTests(TestCase):
+    def test_ws_authorization_matrix_for_open_local_and_federated_modes(self):
+        from yodel_django.ws_security import (
+            authorize_console_ws,
+            authorize_raw_ws,
+            extract_ws_bearer_token,
+        )
+
+        # OPEN_KEYPAIR: blind /ws stays open; /console-ws accepts cookie OR paired Bearer token
+        self.assertTrue(authorize_raw_ws("OPEN_KEYPAIR", False, False, False))
+        self.assertTrue(authorize_console_ws(True, "OPEN_KEYPAIR", False, True, True))
+        self.assertFalse(authorize_console_ws(True, "OPEN_KEYPAIR", False, False, False))
+
+        # LOCAL_ACCOUNTS (air-gapped BLM / Taxi Dispatch): blocks anonymous /ws & disabled users!
+        self.assertFalse(authorize_raw_ws("LOCAL_ACCOUNTS", False, False, False))
+        self.assertFalse(authorize_raw_ws("LOCAL_ACCOUNTS", False, True, False))  # disabled/unbound rejected
+        self.assertTrue(authorize_raw_ws("LOCAL_ACCOUNTS", False, True, True))   # enrolled active user allowed
+        self.assertTrue(authorize_raw_ws("LOCAL_ACCOUNTS", True, False, False))  # Django cookie allowed
+        self.assertFalse(authorize_console_ws(True, "LOCAL_ACCOUNTS", False, True, False))
+        self.assertTrue(authorize_console_ws(True, "LOCAL_ACCOUNTS", False, True, True))
+
+        # CLOUD_FEDERATED: rejects anonymous /ws; allows verified bound user
+        self.assertFalse(authorize_raw_ws("CLOUD_FEDERATED", False, False, False))
+        self.assertTrue(authorize_raw_ws("CLOUD_FEDERATED", False, True, True))
+
+        # Token extractor supports both Authorization header and ?token= query param
+        self.assertEqual(
+            extract_ws_bearer_token([(b"authorization", b"Bearer tok-hdr-123")], b""),
+            "tok-hdr-123",
+        )
+        self.assertEqual(
+            extract_ws_bearer_token([], b"topic=0123456789abcdef&token=tok-qs-456"),
+            "tok-qs-456",
+        )
+
+    def test_airgapped_enrollment_token_bind_and_single_use_replay_guard(self):
+        from django.contrib.auth import get_user_model
+        from yodel_django.identity_v3 import DeviceCert, verify_session_token
+        from yodel_django.models import IdentityHandle, ServerConfig
+        from django.conf import settings as django_settings
+
+        User = get_user_model()
+        admin_user = User.objects.create_superuser("dispatch_admin", "a@example.com", "strong-pass-123")
+        driver = User.objects.create_user("unit_14", "d@example.com", "driver-pass-123")
+        ServerConfig.objects.create(name="County Dispatch", owner=admin_user, auth_mode="LOCAL_ACCOUNTS")
+
+        client = Client()
+        # Unauthenticated cannot mint enrollment tokens
+        r_unauth = client.post("/api/auth/enroll/create", data="{}", content_type="application/json")
+        self.assertEqual(r_unauth.status_code, 401)
+
+        # Admin mints 1-time enrollment token for unit_14
+        client.force_login(admin_user)
+        r_create = client.post(
+            "/api/auth/enroll/create",
+            data=json.dumps({"username": "unit_14", "label": "Unit 14 Pixel"}),
+            content_type="application/json",
+        )
+        self.assertEqual(r_create.status_code, 200)
+        created = r_create.json()
+        self.assertEqual(created["username"], "unit_14")
+        self.assertEqual(created["authMode"], "LOCAL_ACCOUNTS")
+        self.assertIn("yodel://enroll/v2?", created["enrollUri"])
+
+        # Phone generates Ed25519 keys + DeviceCert and redeems token (no Cloud needed!)
+        root_priv = Ed25519PrivateKey.generate()
+        dev_priv = Ed25519PrivateKey.generate()
+        root_pub = root_priv.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+        dev_pub = dev_priv.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+        cert = DeviceCert.issue(root_priv, dev_pub, device_id=0x1414)
+
+        anon = Client()
+        r_redeem = anon.post(
+            "/api/auth/enroll/redeem",
+            data=json.dumps({"token": created["token"], "deviceCertHex": cert.to_bytes().hex()}),
+            content_type="application/json",
+        )
+        self.assertEqual(r_redeem.status_code, 200)
+        redeemed = r_redeem.json()
+        self.assertEqual(redeemed["username"], "unit_14")
+        self.assertEqual(redeemed["userPubHex"], root_pub.hex())
+        claims = verify_session_token(django_settings.SECRET_KEY, redeemed["token"])
+        self.assertIsNotNone(claims)
+        self.assertEqual(claims["sub"], root_pub.hex())
+
+        # Binding persisted in IdentityHandle -> local Django User
+        ih = IdentityHandle.objects.get(handle="unit_14")
+        self.assertEqual(ih.django_user_id, driver.id)
+        self.assertEqual(ih.user_pub_hex, root_pub.hex())
+
+        # Single-use replay rejected immediately
+        r_replay = anon.post(
+            "/api/auth/enroll/redeem",
+            data=json.dumps({"token": created["token"], "deviceCertHex": cert.to_bytes().hex()}),
+            content_type="application/json",
+        )
+        self.assertEqual(r_replay.status_code, 404)
+
+    def test_onboarding_and_server_api_expose_auth_mode(self):
+        from yodel_django.models import ServerConfig
+
+        ServerConfig.objects.create(name="BLM District 4", auth_mode="LOCAL_ACCOUNTS")
+        client = Client()
+        ob = client.get("/api/onboarding").json()
+        srv = client.get("/api/server").json()
+        self.assertEqual(ob["authMode"], "LOCAL_ACCOUNTS")
+        self.assertEqual(srv["authMode"], "LOCAL_ACCOUNTS")

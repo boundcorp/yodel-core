@@ -30,6 +30,11 @@
 ---
 
 ## ✅ Resolved Decisions
+- **2026-12-29 (Auth v2, Crew-First Topology & 3-State Crew Presence — Spec: `docs/auth-v2-and-topology.md`):**
+  - **Crew-First Data Model:** Promote **Crew** to top-level primitive (owning `crewKey[epoch]`, rooms, participation mode, and `0..2` attached IP Servers — `0` off-grid LoRa, `1` single server, `2` primary + failover). Clean taxonomy: `Crew`, `Yodel Base Server` (always IP), `RF-IP Gateway`, `Blind RF Repeater` (RF-only, zero IP/keys).
+  - **Global Cloud Account + Off-Grid Local Key:** Offer **`Sign In / Create Yodel Cloud Account (@username)`** side-by-side with **`Continue Without Account (Local Key)`** during onboarding (upgradeable later in Settings).
+  - **Sovereign Per-Server Auth (`auth_mode`):** Independent Django servers choose `OPEN_KEYPAIR`, `LOCAL_ACCOUNTS` (air-gapped BLM/Taxi Dispatch with 1-time phone Enrollment QR, zero Cloud sync), or `CLOUD_FEDERATED`; enforce strict `/ws` token auth in `LOCAL_ACCOUNTS`/`CLOUD_FEDERATED` and dual cookie + Ed25519 Bearer auth on `/console-ws`.
+  - **3-State Crew Participation (`LIVE` / `IDLE` / `DISCONNECTED`):** Discord-style voice participation — `LIVE` (connected, autoplay ON, wake ON, bright in roster), `IDLE` (connected/spectate, autoplay OFF, wake OFF, notifications ON unless muted, greyed out in roster, can see who's talking & read feed), `DISCONNECTED` (closes `/ws`, leaves online roster, stops receiving IP traffic).
 - **2026-12-29 (Google Play Internal Testing LIVE & Play CI API Verified for `com.yodelchat.app`):**
   - Created fresh Play listing **Yodel Chat** bound to `com.yodelchat.app`, uploaded `v0.1.0 (2)` (`completed` on `internal` track), and verified live Google Play Developer API read/write edit access (`POST /edits` 200, `GET /tracks` 200). Both TestFlight and Play Internal releases are now 100% CI-automated!
 - **2026-12-28 (First Production EAS Builds + Live iOS TestFlight `v0.1.0 (1)`):**

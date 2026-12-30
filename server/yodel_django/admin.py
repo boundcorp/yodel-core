@@ -1,10 +1,10 @@
 from django.contrib import admin
-from .models import Crew, CrewRosterEpoch, IdentityHandle, ServerConfig
+from .models import Crew, CrewRosterEpoch, EnrollmentToken, IdentityHandle, ServerConfig
 
 
 @admin.register(ServerConfig)
 class ServerConfigAdmin(admin.ModelAdmin):
-    list_display = ("name", "owner", "require_browser_auth", "allow_public_crews", "stt_model", "updated_at")
+    list_display = ("name", "owner", "auth_mode", "require_browser_auth", "allow_public_crews", "stt_model", "updated_at")
 
 
 @admin.register(Crew)
@@ -25,3 +25,10 @@ class IdentityHandleAdmin(admin.ModelAdmin):
 class CrewRosterEpochAdmin(admin.ModelAdmin):
     list_display = ("crew", "key_epoch", "bot_stt_invited", "owner_pub_hex", "updated_at")
     list_filter = ("bot_stt_invited",)
+
+
+@admin.register(EnrollmentToken)
+class EnrollmentTokenAdmin(admin.ModelAdmin):
+    list_display = ("django_user", "label", "used", "expires_at", "bound_user_pub_hex", "created_at")
+    list_filter = ("used",)
+    search_fields = ("django_user__username", "label", "bound_user_pub_hex")
