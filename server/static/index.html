@@ -518,41 +518,64 @@
       background: var(--bg);
       border: 1px solid var(--border);
     }
-    /* Bots & 1:1 DM Modal */
-    .bots-card {
-      max-width: 680px;
-      width: 94vw;
-      max-height: 88vh;
-      overflow-y: auto;
+    /* First-Class Direct Messages Tab (People + Crew Bots) */
+    #dmsWrap { display: none; }
+    #dmsWrap.active { display: grid; grid-template-columns: 240px 1fr; gap: 14px; min-height: 460px; }
+    @media (max-width: 780px) {
+      #dmsWrap.active { grid-template-columns: 1fr; }
+    }
+    .dm-sidebar {
       display: flex;
       flex-direction: column;
-      gap: 14px;
+      gap: 12px;
+      border-right: 1px solid var(--border);
+      padding-right: 14px;
     }
-    .bot-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-      gap: 10px;
+    @media (max-width: 780px) {
+      .dm-sidebar { border-right: none; border-bottom: 1px solid var(--border); padding-right: 0; padding-bottom: 12px; }
     }
-    .bot-tile {
+    .dm-section-title {
+      font-family: ui-monospace, monospace;
+      font-size: 10px;
+      font-weight: 900;
+      letter-spacing: 0.1em;
+      color: var(--muted);
+      text-transform: uppercase;
+      margin-bottom: 5px;
+    }
+    .dm-peer-list {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .dm-peer-item {
       cursor: pointer;
       display: flex;
-      flex-direction: column;
+      align-items: center;
       justify-content: space-between;
       gap: 8px;
-      padding: 12px 13px;
-      border-radius: 12px;
+      padding: 8px 10px;
+      border-radius: 10px;
       border: 1px solid var(--border);
       background: var(--bg);
+      color: var(--text);
       transition: border-color 0.15s ease, background 0.15s ease;
     }
-    .bot-tile:hover { border-color: var(--cyan); }
-    .bot-tile.selected {
-      border-color: var(--cyan);
-      background: var(--cyan-soft);
+    .dm-peer-item:hover { border-color: var(--cyan); }
+    .dm-peer-item.selected {
+      border-color: var(--beacon);
+      background: var(--beacon-soft);
     }
-    .bot-dm-log {
-      min-height: 180px;
-      max-height: 280px;
+    .dm-pane {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-width: 0;
+    }
+    .dm-log {
+      flex: 1;
+      min-height: 290px;
+      max-height: 410px;
       overflow-y: auto;
       display: flex;
       flex-direction: column;
@@ -632,7 +655,6 @@
           <button type="button" class="presence-opt" data-presence="IDLE" title="Idle spectate: auto-play OFF, greyed out in roster, read & replay feed">○ IDLE</button>
           <button type="button" class="presence-opt" data-presence="DISCONNECTED" title="Disconnect WebSocket and leave online roster">⭘ OFFLINE</button>
         </div>
-        <button id="botsBtn" class="icon-btn" title="DM & channel bots (@scout, @ergo)">🤖 Bots</button>
         <button id="qrBtn" class="icon-btn" title="Show scannable Crew Join QR">📱 Join QR</button>
         <button id="openSettingsBtn" class="icon-btn" title="Callsign, crew key, audio cues, theme & account">⚙ Settings</button>
       </div>
@@ -713,8 +735,9 @@
             <div class="tabs">
               <button class="tab active" data-tab="feed">💬 LIVE FEED</button>
               <button class="tab" data-tab="map">🗺 CREW MAP</button>
+              <button class="tab" data-tab="dms">✉ DMs</button>
             </div>
-            <label class="filter-toggle">
+            <label class="filter-toggle" id="allRoomsWrap">
               <input type="checkbox" id="allRoomsChk" checked />
               <span>Show all rooms</span>
             </label>
@@ -754,6 +777,61 @@
             <div class="map-hint">
               <span id="mapHintText">Click anywhere on the map to drop an encrypted Rally Pin to your crew.</span>
               <span id="mapCoords"></span>
+            </div>
+          </div>
+
+          <div id="dmsWrap">
+            <aside class="dm-sidebar">
+              <div>
+                <div class="dm-section-title">Start 1:1 DM</div>
+                <div style="display:flex;gap:6px">
+                  <input id="dmNewHandleInput" type="text" placeholder="@username…" style="flex:1;min-width:0;padding:7px 9px;font-size:12px" onkeydown="if(event.key==='Enter')openDmWithInput()" />
+                  <button type="button" class="icon-btn ok" style="padding:6px 10px;font-size:11px" onclick="openDmWithInput()">OPEN</button>
+                </div>
+              </div>
+
+              <div>
+                <div class="dm-section-title">People &amp; Recent</div>
+                <div id="dmPeopleList" class="dm-peer-list">
+                  <div style="font-size:11.5px;color:var(--muted)">Loading conversations…</div>
+                </div>
+              </div>
+
+              <div>
+                <div class="dm-section-title">Crew Bots</div>
+                <div id="dmBotsList" class="dm-peer-list"></div>
+              </div>
+            </aside>
+
+            <div class="dm-pane">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+                <div>
+                  <div style="font-weight:900;font-size:15px" id="dmActiveHeader">Direct Messages</div>
+                  <div style="font-family:ui-monospace,monospace;font-size:10.5px;color:var(--muted)" id="dmActiveSub">Select a teammate or bot, or enter any @handle</div>
+                </div>
+                <div style="display:flex;align-items:center;gap:8px">
+                  <span id="dmError" style="font-family:ui-monospace,monospace;font-size:11px;color:var(--danger);display:none"></span>
+                  <button type="button" class="icon-btn" style="padding:5px 9px;font-size:11px" onclick="refreshDmsTab()">↻</button>
+                </div>
+              </div>
+
+              <div id="dmLog" class="dm-log">
+                <div style="color:var(--muted);font-size:12px;margin:auto;text-align:center;padding:18px 8px">
+                  Select a person or crew bot on the left to start a private 1:1 DM.
+                </div>
+              </div>
+
+              <div id="dmBotQuickChips" class="dm-chips" style="display:none">
+                <button type="button" class="dm-chip" onclick="quickBotDm('scout','What did I miss?')">🧭 What did I miss?</button>
+                <button type="button" class="dm-chip" onclick="quickBotDm('scout','weather')">🌦️ Weather</button>
+                <button type="button" class="dm-chip" onclick="quickBotDm('scout','roster')">📍 Crew GPS</button>
+                <button type="button" class="dm-chip" onclick="quickBotDm('ergo','list bots')">🤖 Ergo: list bots</button>
+              </div>
+
+              <div class="composer">
+                <input id="dmInput" type="text" placeholder="Message @handle privately…" maxlength="500" />
+                <button type="button" id="dmSendBtn" class="send-btn" onclick="sendActiveDm()">SEND</button>
+              </div>
             </div>
           </div>
         </section>
@@ -849,47 +927,6 @@
         </div>
         <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px">
           <button type="button" class="primary-btn" style="width:auto;padding:9px 18px" onclick="closeSetupModal()">DONE</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- django-ergo DM-First Bots & Private 1:1 DM Modal -->
-  <div id="botsModal" class="lightbox" role="dialog" aria-modal="true" aria-label="Yodel Channel Bots & Private Bot DM" onclick="if(event.target===this)closeBotsModal()">
-    <div class="card bots-card">
-      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px">
-        <div>
-          <div style="font-family:ui-monospace,monospace;font-size:10px;font-weight:900;letter-spacing:0.12em;color:var(--cyan);margin-bottom:3px">DJANGO-ERGO · DM-FIRST VOICE ASSISTANTS</div>
-          <div style="font-size:18px;font-weight:900;letter-spacing:-0.01em">Crew Bots &amp; Private 1:1 DM</div>
-          <div style="font-size:12px;color:var(--muted);margin-top:3px">
-            Bound to <strong id="botsCrewLabel" style="color:var(--text)">crew</strong> · Queries stay private in 1:1 DMs so <code>#MAIN</code> stays quiet.
-          </div>
-        </div>
-        <button type="button" class="icon-btn" onclick="closeBotsModal()">✕ CLOSE</button>
-      </div>
-
-      <div id="botsList" class="bot-grid"></div>
-
-      <div style="display:flex;flex-direction:column;gap:8px">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-          <div style="font-family:ui-monospace,monospace;font-size:11px;font-weight:900;color:var(--cyan)">
-            PRIVATE 1:1 DM · <span id="botDmActiveLabel">@scout</span>
-          </div>
-          <div id="botDmError" style="font-family:ui-monospace,monospace;font-size:11px;color:var(--danger);display:none"></div>
-        </div>
-
-        <div id="botDmLog" class="bot-dm-log"></div>
-
-        <div id="botQuickChips" class="dm-chips">
-          <button type="button" class="dm-chip" onclick="quickBotDm('scout','What did I miss?')">🧭 What did I miss?</button>
-          <button type="button" class="dm-chip" onclick="quickBotDm('scout','weather')">🌦️ Weather</button>
-          <button type="button" class="dm-chip" onclick="quickBotDm('scout','roster')">📍 Crew GPS</button>
-          <button type="button" class="dm-chip" onclick="quickBotDm('ergo','list bots')">🤖 Ergo: list bots</button>
-        </div>
-
-        <div style="display:flex;gap:8px;align-items:center">
-          <input id="botDmInput" type="text" placeholder="Message @scout privately (e.g. 'what did I miss?', 'weather', 'where is Kira?')…" style="flex:1" />
-          <button type="button" id="botDmSendBtn" class="send-btn" style="padding:10px 16px" onclick="sendBotDm()">SEND</button>
         </div>
       </div>
     </div>
@@ -1594,21 +1631,24 @@ function addPinToMap(callsign, label, lat, lon, isSelf = false) {
 }
 
 // --- Tabs ---
+function activateMainTab(tabName) {
+  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tabName));
+  const isMap = tabName === 'map';
+  const isDms = tabName === 'dms';
+  document.getElementById('feedWrap').style.display = (!isMap && !isDms) ? 'block' : 'none';
+  document.getElementById('mapWrap').classList.toggle('active', isMap);
+  document.getElementById('dmsWrap').classList.toggle('active', isDms);
+  const filterWrap = document.getElementById('allRoomsWrap');
+  if (filterWrap) filterWrap.style.display = (!isMap && !isDms) ? 'flex' : 'none';
+  if (isMap) initMap();
+  if (isDms) refreshDmsTab();
+}
 document.querySelectorAll('.tab').forEach(btn => {
-  btn.onclick = () => {
-    document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
-    const isMap = btn.dataset.tab === 'map';
-    document.getElementById('feedWrap').style.display = isMap ? 'none' : 'block';
-    document.getElementById('mapWrap').classList.toggle('active', isMap);
-    if (isMap) initMap();
-  };
+  btn.onclick = () => activateMainTab(btn.dataset.tab || 'feed');
 });
-if (_urlParams.get('tab') === 'map') {
-  setTimeout(() => {
-    const mapTabBtn = document.querySelector('.tab[data-tab="map"]');
-    if (mapTabBtn) mapTabBtn.click();
-  }, 60);
+if (_urlParams.get('tab') === 'map' || _urlParams.get('tab') === 'dms') {
+  const initialTab = _urlParams.get('tab');
+  setTimeout(() => activateMainTab(initialTab), 60);
 }
 
 // --- Roster ---
@@ -2308,13 +2348,20 @@ setInterval(async () => {
   } catch (_) {}
 }, 6000);
 
-// --- django-ergo DM-First Bots Modal ---
-let activeBotDm = 'scout';
+// --- First-Class Direct Messages Tab (People + Crew Bots) ---
+let activeDmPeer = '';
 let cachedBotsCatalog = [];
 let cachedBotBindings = new Map();
+let cachedDmThreads = [];
+let cachedCrewMembers = [];
 
-function setBotDmError(msg) {
-  const el = document.getElementById('botDmError');
+function isKnownBotHandle(handle) {
+  const h = (handle || '').toLowerCase();
+  return cachedBotsCatalog.some(b => (b.name || '').toLowerCase() === h) || h === 'scout' || h === 'ergo';
+}
+
+function setDmError(msg) {
+  const el = document.getElementById('dmError');
   if (!el) return;
   if (msg) {
     el.textContent = msg;
@@ -2325,67 +2372,129 @@ function setBotDmError(msg) {
   }
 }
 
-function renderBotTiles() {
-  const listEl = document.getElementById('botsList');
-  if (!listEl) return;
-  if (!cachedBotsCatalog.length) {
-    listEl.innerHTML = '<div style="font-size:12px;color:var(--muted)">No django-ergo bots discovered on server.</div>';
-    return;
+function renderDmSidebar() {
+  const peopleEl = document.getElementById('dmPeopleList');
+  const botsEl = document.getElementById('dmBotsList');
+  const botNames = new Set(cachedBotsCatalog.map(b => (b.name || '').toLowerCase()));
+  botNames.add('scout');
+  botNames.add('ergo');
+  const myHandle = (currentUserInfo?.username || '').toLowerCase();
+
+  if (peopleEl) {
+    const peopleMap = new Map();
+    for (const t of cachedDmThreads) {
+      const ph = (t.peerHandle || '').toLowerCase();
+      if (!ph || ph === myHandle || botNames.has(ph)) continue;
+      peopleMap.set(ph, { handle: ph, sub: t.lastMessage?.body ? t.lastMessage.body.slice(0, 26) : 'Recent DM' });
+    }
+    for (const m of cachedCrewMembers) {
+      const mh = (m.handle || m.username || '').toLowerCase();
+      if (!mh || mh === myHandle || botNames.has(mh) || peopleMap.has(mh)) continue;
+      peopleMap.set(mh, { handle: mh, sub: (m.role || 'Member').toLowerCase() });
+    }
+    if (activeDmPeer && !botNames.has(activeDmPeer) && !peopleMap.has(activeDmPeer)) {
+      peopleMap.set(activeDmPeer, { handle: activeDmPeer, sub: 'Direct message' });
+    }
+
+    const people = Array.from(peopleMap.values());
+    if (!people.length) {
+      peopleEl.innerHTML = '<div style="font-size:11.5px;color:var(--muted);padding:4px 2px">No human DMs yet — type any @handle above to message a teammate.</div>';
+    } else {
+      peopleEl.innerHTML = people.map(p => {
+        const isSel = activeDmPeer === p.handle;
+        return `<div class="dm-peer-item ${isSel ? 'selected' : ''}" onclick="selectDmPeer('${escapeHtml(p.handle)}')">
+          <div style="min-width:0">
+            <div style="font-weight:800;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">@${escapeHtml(p.handle)}</div>
+            <div style="font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(p.sub)}</div>
+          </div>
+        </div>`;
+      }).join('');
+    }
   }
-  listEl.innerHTML = cachedBotsCatalog.map(b => {
-    const bound = cachedBotBindings.get(b.name);
-    const isOn = Boolean(bound && bound.enabled);
-    const isSel = activeBotDm === b.name;
-    const modeLabel = isOn ? `${bound.triggerMode}${bound.canDropPins ? ' · PINS' : ''}` : 'OFF';
-    return `<div class="bot-tile ${isSel ? 'selected' : ''}" onclick="selectBotDm('${escapeHtml(b.name)}')">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-        <div style="font-weight:900;font-size:13.5px">${escapeHtml(b.icon)} @${escapeHtml(b.name)}</div>
-        <button type="button" class="icon-btn ${isOn ? 'ok' : ''}" style="padding:3px 9px;font-size:10px" onclick="event.stopPropagation();toggleCrewBot('${escapeHtml(b.name)}', ${isOn ? 'false' : 'true'})">${isOn ? '● ACTIVE' : '+ ENABLE'}</button>
-      </div>
-      <div style="font-size:11.5px;color:var(--muted);line-height:1.4">${escapeHtml(b.description)}</div>
-      <div style="font-family:ui-monospace,monospace;font-size:10px;font-weight:800;color:${isOn ? 'var(--live)' : 'var(--muted)'}">${escapeHtml(modeLabel)}</div>
-    </div>`;
-  }).join('');
+
+  if (botsEl) {
+    if (!cachedBotsCatalog.length) {
+      botsEl.innerHTML = '<div style="font-size:11.5px;color:var(--muted)">No crew bots configured.</div>';
+    } else {
+      botsEl.innerHTML = cachedBotsCatalog.map(b => {
+        const bound = cachedBotBindings.get(b.name);
+        const isOn = Boolean(bound && bound.enabled);
+        const isSel = activeDmPeer === b.name;
+        return `<div class="dm-peer-item ${isSel ? 'selected' : ''}" onclick="selectDmPeer('${escapeHtml(b.name)}')">
+          <div style="min-width:0">
+            <div style="font-weight:800;font-size:12.5px">${escapeHtml(b.icon || '🤖')} @${escapeHtml(b.name)}</div>
+            <div style="font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(b.description || 'Crew assistant')}</div>
+          </div>
+          <button type="button" class="icon-btn ${isOn ? 'ok' : ''}" style="padding:2px 7px;font-size:9.5px;flex-shrink:0" onclick="event.stopPropagation();toggleCrewBot('${escapeHtml(b.name)}', ${isOn ? 'false' : 'true'})">${isOn ? 'ON' : 'OFF'}</button>
+        </div>`;
+      }).join('');
+    }
+  }
 }
 
-window.selectBotDm = function selectBotDm(botName) {
-  activeBotDm = botName;
-  const lbl = document.getElementById('botDmActiveLabel');
-  if (lbl) lbl.textContent = `@${botName}`;
-  const inp = document.getElementById('botDmInput');
+window.selectDmPeer = function selectDmPeer(handle) {
+  const clean = (handle || '').trim().toLowerCase().replace(/^@+/, '');
+  if (!clean) return;
+  activeDmPeer = clean;
+  const isBot = isKnownBotHandle(clean);
+  const botMeta = cachedBotsCatalog.find(b => (b.name || '').toLowerCase() === clean);
+  const hdr = document.getElementById('dmActiveHeader');
+  const sub = document.getElementById('dmActiveSub');
+  const chips = document.getElementById('dmBotQuickChips');
+  const inp = document.getElementById('dmInput');
+  if (hdr) hdr.textContent = isBot ? `${botMeta?.icon || '🤖'} @${clean}` : `@${clean}`;
+  if (sub) sub.textContent = isBot ? (botMeta?.description || 'Crew bot · Private 1:1 DM') : 'Private 1:1 Direct Message';
+  if (chips) chips.style.display = isBot ? 'flex' : 'none';
   if (inp) {
-    inp.placeholder = botName === 'ergo'
-      ? "Message @ergo privately (e.g. 'list bots' or 'ask boundcorp status')…"
-      : "Message @scout privately (e.g. 'what did I miss?', 'weather', 'where is Kira?')…";
+    inp.placeholder = isBot
+      ? (clean === 'ergo' ? "Message @ergo privately (e.g. 'list bots')…" : "Message @scout privately (e.g. 'weather', 'what did I miss?')…")
+      : `Message @${clean} privately…`;
   }
-  renderBotTiles();
-  loadBotDmHistory();
+  renderDmSidebar();
+  loadActiveDmHistory();
 };
 
-async function refreshBotsModal() {
+window.openDmWithInput = function openDmWithInput() {
+  const inp = document.getElementById('dmNewHandleInput');
+  const clean = (inp?.value || '').trim().toLowerCase().replace(/^@+/, '');
+  if (!clean) return;
+  inp.value = '';
+  window.selectDmPeer(clean);
+  document.getElementById('dmInput')?.focus();
+};
+
+async function refreshDmsTab() {
   const slug = activeCrewSlug || 'default';
-  const lbl = document.getElementById('botsCrewLabel');
-  if (lbl) lbl.textContent = slug;
-  setBotDmError('');
+  setDmError('');
   try {
-    const [catResp, bindResp] = await Promise.all([
+    const [dmsResp, catResp, bindResp, memResp] = await Promise.all([
+      fetch('/api/dms'),
       fetch('/api/bots'),
       fetch(`/api/crews/${encodeURIComponent(slug)}/bots`),
+      fetch(`/api/crews/${encodeURIComponent(slug)}/members`),
     ]);
-    const catRes = await catResp.json();
+    const dmsRes = dmsResp.ok ? await dmsResp.json() : { threads: [] };
+    const catRes = catResp.ok ? await catResp.json() : { bots: [] };
     const bindRes = bindResp.ok ? await bindResp.json() : { bindings: [] };
+    const memRes = memResp.ok ? await memResp.json() : { members: [] };
+    cachedDmThreads = dmsRes.threads || [];
     cachedBotsCatalog = catRes.bots || [];
     cachedBotBindings = new Map((bindRes.bindings || []).map(b => [b.botName, b]));
-    renderBotTiles();
-    await loadBotDmHistory();
+    cachedCrewMembers = memRes.members || [];
+
+    if (!activeDmPeer) {
+      const firstHuman = cachedDmThreads.find(t => !isKnownBotHandle(t.peerHandle))?.peerHandle;
+      activeDmPeer = firstHuman || cachedBotsCatalog[0]?.name || 'scout';
+    }
+    window.selectDmPeer(activeDmPeer);
   } catch (err) {
-    setBotDmError(`Failed to load bots: ${err.message || err}`);
+    setDmError(`Failed to load DMs: ${err.message || err}`);
   }
 }
 
 window.toggleCrewBot = async function toggleCrewBot(botName, enable) {
   const slug = activeCrewSlug || 'default';
-  setBotDmError('');
+  setDmError('');
   try {
     const resp = enable
       ? await fetch(`/api/crews/${encodeURIComponent(slug)}/bots`, {
@@ -2399,11 +2508,11 @@ window.toggleCrewBot = async function toggleCrewBot(botName, enable) {
         });
     if (!resp.ok) {
       const errData = await resp.json().catch(() => ({}));
-      setBotDmError(errData.error || `HTTP ${resp.status}`);
+      setDmError(errData.error || `HTTP ${resp.status}`);
     }
-    await refreshBotsModal();
+    await refreshDmsTab();
   } catch (err) {
-    setBotDmError(err.message || String(err));
+    setDmError(err.message || String(err));
   }
 };
 
@@ -2415,30 +2524,31 @@ function fmtDmTime(ms) {
   }
 }
 
-async function loadBotDmHistory() {
-  const bot = activeBotDm || 'scout';
-  const log = document.getElementById('botDmLog');
-  if (!log) return;
+async function loadActiveDmHistory() {
+  const peer = activeDmPeer;
+  const log = document.getElementById('dmLog');
+  if (!log || !peer) return;
   try {
-    const resp = await fetch(`/api/dms/${encodeURIComponent(bot)}/messages?limit=30`);
+    const resp = await fetch(`/api/dms/${encodeURIComponent(peer)}/messages?limit=40`);
     if (!resp.ok) {
       const errData = await resp.json().catch(() => ({}));
-      setBotDmError(errData.error || `HTTP ${resp.status}`);
+      setDmError(errData.error || `HTTP ${resp.status}`);
       return;
     }
     const res = await resp.json();
     const msgs = (res.messages || []).slice().reverse();
     if (!msgs.length) {
+      const isBot = isKnownBotHandle(peer);
       log.innerHTML = `<div style="color:var(--muted);font-size:12px;margin:auto;text-align:center;padding:18px 8px">
-        Private 1:1 DM with <strong>@${escapeHtml(bot)}</strong>.<br/>Tap a quick chip below or type a question — nothing posts to <code>#MAIN</code>.
+        Private 1:1 DM with <strong>@${escapeHtml(peer)}</strong>.<br/>${isBot ? 'Tap a quick chip below or type a question — nothing posts to <code>#MAIN</code>.' : 'Send a message below to start the conversation.'}
       </div>`;
       return;
     }
     log.innerHTML = msgs.map(m => {
-      const isBot = m.senderHandle === bot;
-      return `<div class="dm-bubble ${isBot ? 'in' : 'out'}">
-        <div class="dm-meta" style="color:${isBot ? 'var(--cyan)' : 'var(--beacon)'}">
-          <span>${escapeHtml(m.senderCallsign)}</span>
+      const isIncoming = (m.senderHandle || '').toLowerCase() === peer;
+      return `<div class="dm-bubble ${isIncoming ? 'in' : 'out'}">
+        <div class="dm-meta" style="color:${isIncoming ? 'var(--cyan)' : 'var(--beacon)'}">
+          <span>${escapeHtml(m.senderCallsign || `@${m.senderHandle}`)}</span>
           <span style="color:var(--muted);font-weight:600">${escapeHtml(fmtDmTime(m.sentAtMs))}</span>
         </div>
         <div>${escapeHtml(m.body)}</div>
@@ -2446,30 +2556,31 @@ async function loadBotDmHistory() {
     }).join('');
     log.scrollTop = log.scrollHeight;
   } catch (err) {
-    setBotDmError(err.message || String(err));
+    setDmError(err.message || String(err));
   }
 }
 
-window.sendBotDm = async function sendBotDm() {
-  const bot = activeBotDm || 'scout';
-  const inp = document.getElementById('botDmInput');
-  const sendBtn = document.getElementById('botDmSendBtn');
-  const log = document.getElementById('botDmLog');
+window.sendActiveDm = async function sendActiveDm() {
+  const peer = activeDmPeer;
+  if (!peer) return;
+  const inp = document.getElementById('dmInput');
+  const sendBtn = document.getElementById('dmSendBtn');
+  const log = document.getElementById('dmLog');
   const text = (inp?.value || '').trim();
   if (!text) return;
-  setBotDmError('');
+  setDmError('');
   inp.value = '';
   if (sendBtn) { sendBtn.disabled = true; sendBtn.textContent = '…'; }
-  if (log) {
+  if (log && isKnownBotHandle(peer)) {
     const tmp = document.createElement('div');
     tmp.className = 'dm-bubble in';
     tmp.style.opacity = '0.7';
-    tmp.textContent = `@${bot} is thinking…`;
+    tmp.textContent = `@${peer} is thinking…`;
     log.appendChild(tmp);
     log.scrollTop = log.scrollHeight;
   }
   try {
-    const resp = await fetch(`/api/dms/${encodeURIComponent(bot)}/messages`, {
+    const resp = await fetch(`/api/dms/${encodeURIComponent(peer)}/messages`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
       body: JSON.stringify({
@@ -2480,12 +2591,12 @@ window.sendBotDm = async function sendBotDm() {
     });
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
-      setBotDmError(data.error || `HTTP ${resp.status}`);
+      setDmError(data.error || `HTTP ${resp.status}`);
     }
-    await loadBotDmHistory();
+    await loadActiveDmHistory();
   } catch (err) {
-    setBotDmError(err.message || String(err));
-    await loadBotDmHistory();
+    setDmError(err.message || String(err));
+    await loadActiveDmHistory();
   } finally {
     if (sendBtn) { sendBtn.disabled = false; sendBtn.textContent = 'SEND'; }
     inp?.focus();
@@ -2493,23 +2604,14 @@ window.sendBotDm = async function sendBotDm() {
 };
 
 window.quickBotDm = function quickBotDm(bot, text) {
-  window.selectBotDm(bot);
-  const inp = document.getElementById('botDmInput');
+  window.selectDmPeer(bot);
+  const inp = document.getElementById('dmInput');
   if (inp) inp.value = text;
-  window.sendBotDm();
+  window.sendActiveDm();
 };
 
-window.openBotsModal = function openBotsModal() {
-  document.getElementById('botsModal')?.classList.add('open');
-  refreshBotsModal();
-  setTimeout(() => document.getElementById('botDmInput')?.focus(), 50);
-};
-window.closeBotsModal = function closeBotsModal() {
-  document.getElementById('botsModal')?.classList.remove('open');
-};
-document.getElementById('botsBtn')?.addEventListener('click', () => window.openBotsModal());
-document.getElementById('botDmInput')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') window.sendBotDm(); });
-window.addEventListener('keydown', (e) => { if (e.key === 'Escape') window.closeBotsModal(); });
+document.getElementById('dmInput')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') window.sendActiveDm(); });
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSettingsModal(); });
 
 loadDjangoContext().finally(() => connectWs());
 </script>
