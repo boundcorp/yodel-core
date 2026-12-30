@@ -518,6 +518,91 @@
       background: var(--bg);
       border: 1px solid var(--border);
     }
+    /* Bots & 1:1 DM Modal */
+    .bots-card {
+      max-width: 680px;
+      width: 94vw;
+      max-height: 88vh;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .bot-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 10px;
+    }
+    .bot-tile {
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 12px 13px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .bot-tile:hover { border-color: var(--cyan); }
+    .bot-tile.selected {
+      border-color: var(--cyan);
+      background: var(--cyan-soft);
+    }
+    .bot-dm-log {
+      min-height: 180px;
+      max-height: 280px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 12px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+    }
+    .dm-bubble {
+      max-width: 86%;
+      padding: 9px 12px;
+      border-radius: 12px;
+      font-size: 12.5px;
+      line-height: 1.45;
+      border: 1px solid var(--border);
+    }
+    .dm-bubble.out {
+      align-self: flex-end;
+      background: var(--beacon-soft);
+      border-color: rgba(255, 106, 43, 0.45);
+    }
+    .dm-bubble.in {
+      align-self: flex-start;
+      background: var(--panel);
+      border-color: rgba(56, 189, 248, 0.4);
+    }
+    .dm-meta {
+      font-family: ui-monospace, monospace;
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      margin-bottom: 3px;
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .dm-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+    .dm-chip {
+      cursor: pointer;
+      padding: 5px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: var(--text);
+      font-family: ui-monospace, monospace;
+      font-size: 10.5px;
+      font-weight: 700;
+    }
+    .dm-chip:hover { border-color: var(--cyan); color: var(--cyan); }
   </style>
 </head>
 <body>
@@ -743,42 +828,42 @@
     </div>
   </div>
 
-  <!-- django-ergo DM-First Bots & Crew Binding Modal -->
-  <div id="botsModal" class="setup-modal" role="dialog" aria-modal="true" aria-label="Yodel Channel Bots & Private Bot DM">
-    <div class="setup-card">
-      <div class="setup-head">
+  <!-- django-ergo DM-First Bots & Private 1:1 DM Modal -->
+  <div id="botsModal" class="lightbox" role="dialog" aria-modal="true" aria-label="Yodel Channel Bots & Private Bot DM" onclick="if(event.target===this)closeBotsModal()">
+    <div class="card bots-card">
+      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px">
         <div>
-          <div style="font-family:ui-monospace,monospace;font-size:10px;font-weight:800;letter-spacing:0.12em;color:var(--cyan);margin-bottom:4px">DJANGO-ERGO · DM-FIRST VOICE ASSISTANTS</div>
-          <h2>Crew Bots &amp; Private 1:1 Bot DM</h2>
+          <div style="font-family:ui-monospace,monospace;font-size:10px;font-weight:900;letter-spacing:0.12em;color:var(--cyan);margin-bottom:3px">DJANGO-ERGO · DM-FIRST VOICE ASSISTANTS</div>
+          <div style="font-size:18px;font-weight:900;letter-spacing:-0.01em">Crew Bots &amp; Private 1:1 DM</div>
+          <div style="font-size:12px;color:var(--muted);margin-top:3px">
+            Bound to <strong id="botsCrewLabel" style="color:var(--text)">crew</strong> · Queries stay private in 1:1 DMs so <code>#MAIN</code> stays quiet.
+          </div>
         </div>
         <button type="button" class="icon-btn" onclick="closeBotsModal()">✕ CLOSE</button>
       </div>
-      <div class="setup-body">
-        <div class="setup-step">
-          <div class="setup-step-title">1. Crew Bot Bindings (<span id="botsCrewLabel">active crew</span>)</div>
-          <div style="font-size:12px;color:var(--muted);margin-bottom:8px">
-            Bots default to <code>DM_ONLY</code> so personal queries (<em>"weather"</em>, <em>"where is Kira?"</em>, <em>"what did I miss?"</em>) stay in private 1:1 DMs without clogging shared channels.
+
+      <div id="botsList" class="bot-grid"></div>
+
+      <div style="display:flex;flex-direction:column;gap:8px">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+          <div style="font-family:ui-monospace,monospace;font-size:11px;font-weight:900;color:var(--cyan)">
+            PRIVATE 1:1 DM · <span id="botDmActiveLabel">@scout</span>
           </div>
-          <div id="botsList" style="display:grid;gap:8px"></div>
+          <div id="botDmError" style="font-family:ui-monospace,monospace;font-size:11px;color:var(--danger);display:none"></div>
         </div>
 
-        <div class="setup-step">
-          <div class="setup-step-title">2. Private 1:1 Bot DM</div>
-          <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">
-            <select id="botDmSelect" style="width:150px;padding:7px 9px;font-size:12px;font-weight:800">
-              <option value="scout">🧭 @scout</option>
-              <option value="ergo">🤖 @ergo</option>
-            </select>
-            <input id="botDmInput" type="text" placeholder="Ask: what did I miss? / weather / where is Kira?" style="flex:1" />
-            <button type="button" class="send-btn" style="padding:8px 14px" onclick="sendBotDm()">SEND DM</button>
-          </div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">
-            <button type="button" class="icon-btn" style="font-size:10px;padding:4px 8px" onclick="quickBotDm('scout','What did I miss?')">What did I miss?</button>
-            <button type="button" class="icon-btn" style="font-size:10px;padding:4px 8px" onclick="quickBotDm('scout','weather')">Weather</button>
-            <button type="button" class="icon-btn" style="font-size:10px;padding:4px 8px" onclick="quickBotDm('scout','roster')">Crew GPS</button>
-            <button type="button" class="icon-btn" style="font-size:10px;padding:4px 8px" onclick="quickBotDm('ergo','list bots')">Ergo: list bots</button>
-          </div>
-          <div id="botDmLog" style="max-height:210px;overflow-y:auto;display:grid;gap:6px;padding:8px;border-radius:10px;border:1px solid var(--border);background:var(--bg);font-size:12px"></div>
+        <div id="botDmLog" class="bot-dm-log"></div>
+
+        <div id="botQuickChips" class="dm-chips">
+          <button type="button" class="dm-chip" onclick="quickBotDm('scout','What did I miss?')">🧭 What did I miss?</button>
+          <button type="button" class="dm-chip" onclick="quickBotDm('scout','weather')">🌦️ Weather</button>
+          <button type="button" class="dm-chip" onclick="quickBotDm('scout','roster')">📍 Crew GPS</button>
+          <button type="button" class="dm-chip" onclick="quickBotDm('ergo','list bots')">🤖 Ergo: list bots</button>
+        </div>
+
+        <div style="display:flex;gap:8px;align-items:center">
+          <input id="botDmInput" type="text" placeholder="Message @scout privately (e.g. 'what did I miss?', 'weather', 'where is Kira?')…" style="flex:1" />
+          <button type="button" id="botDmSendBtn" class="send-btn" style="padding:10px 16px" onclick="sendBotDm()">SEND</button>
         </div>
       </div>
     </div>
@@ -1158,7 +1243,7 @@ function renderRooms() {
       unreadByRoom.set(r.id, 0);
       localStorage.setItem('yodel_room', String(r.id));
       activeRoomTag.textContent = `${r.name} · ${r.id}`;
-      if (pttMain && !txActive) pttMain.textContent = `HOLD TO YODEL ${r.name}`;
+      if (pttMain && !pttBtn?.classList.contains('active')) pttMain.textContent = `HOLD TO YODEL ${r.name}`;
       playTone(580, 740, 0.07);
       renderRooms();
       applyRoomFilter();
@@ -1167,7 +1252,7 @@ function renderRooms() {
     roomsGrid.appendChild(btn);
   }
   activeRoomTag.textContent = `${roomName(activeRoomId)} · ${activeRoomId}`;
-  if (pttMain && !txActive) pttMain.textContent = `HOLD TO YODEL ${roomName(activeRoomId)}`;
+  if (pttMain && !pttBtn?.classList.contains('active')) pttMain.textContent = `HOLD TO YODEL ${roomName(activeRoomId)}`;
 }
 renderRooms();
 
@@ -2049,98 +2134,192 @@ setInterval(async () => {
 }, 6000);
 
 // --- django-ergo DM-First Bots Modal ---
+let activeBotDm = 'scout';
+let cachedBotsCatalog = [];
+let cachedBotBindings = new Map();
+
+function setBotDmError(msg) {
+  const el = document.getElementById('botDmError');
+  if (!el) return;
+  if (msg) {
+    el.textContent = msg;
+    el.style.display = 'inline';
+  } else {
+    el.textContent = '';
+    el.style.display = 'none';
+  }
+}
+
+function renderBotTiles() {
+  const listEl = document.getElementById('botsList');
+  if (!listEl) return;
+  if (!cachedBotsCatalog.length) {
+    listEl.innerHTML = '<div style="font-size:12px;color:var(--muted)">No django-ergo bots discovered on server.</div>';
+    return;
+  }
+  listEl.innerHTML = cachedBotsCatalog.map(b => {
+    const bound = cachedBotBindings.get(b.name);
+    const isOn = Boolean(bound && bound.enabled);
+    const isSel = activeBotDm === b.name;
+    const modeLabel = isOn ? `${bound.triggerMode}${bound.canDropPins ? ' · PINS' : ''}` : 'OFF';
+    return `<div class="bot-tile ${isSel ? 'selected' : ''}" onclick="selectBotDm('${escapeHtml(b.name)}')">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+        <div style="font-weight:900;font-size:13.5px">${escapeHtml(b.icon)} @${escapeHtml(b.name)}</div>
+        <button type="button" class="icon-btn ${isOn ? 'ok' : ''}" style="padding:3px 9px;font-size:10px" onclick="event.stopPropagation();toggleCrewBot('${escapeHtml(b.name)}', ${isOn ? 'false' : 'true'})">${isOn ? '● ACTIVE' : '+ ENABLE'}</button>
+      </div>
+      <div style="font-size:11.5px;color:var(--muted);line-height:1.4">${escapeHtml(b.description)}</div>
+      <div style="font-family:ui-monospace,monospace;font-size:10px;font-weight:800;color:${isOn ? 'var(--live)' : 'var(--muted)'}">${escapeHtml(modeLabel)}</div>
+    </div>`;
+  }).join('');
+}
+
+window.selectBotDm = function selectBotDm(botName) {
+  activeBotDm = botName;
+  const lbl = document.getElementById('botDmActiveLabel');
+  if (lbl) lbl.textContent = `@${botName}`;
+  const inp = document.getElementById('botDmInput');
+  if (inp) {
+    inp.placeholder = botName === 'ergo'
+      ? "Message @ergo privately (e.g. 'list bots' or 'ask boundcorp status')…"
+      : "Message @scout privately (e.g. 'what did I miss?', 'weather', 'where is Kira?')…";
+  }
+  renderBotTiles();
+  loadBotDmHistory();
+};
+
 async function refreshBotsModal() {
   const slug = activeCrewSlug || 'default';
   const lbl = document.getElementById('botsCrewLabel');
   if (lbl) lbl.textContent = slug;
-  const listEl = document.getElementById('botsList');
-  if (!listEl) return;
+  setBotDmError('');
   try {
-    const [catRes, bindRes] = await Promise.all([
-      fetch('/api/bots').then(r => r.json()),
-      fetch(`/api/crews/${encodeURIComponent(slug)}/bots`).then(r => r.json()),
+    const [catResp, bindResp] = await Promise.all([
+      fetch('/api/bots'),
+      fetch(`/api/crews/${encodeURIComponent(slug)}/bots`),
     ]);
-    const bots = catRes.bots || [];
-    const byName = new Map((bindRes.bindings || []).map(b => [b.botName, b]));
-    listEl.innerHTML = bots.map(b => {
-      const bound = byName.get(b.name);
-      const isOn = Boolean(bound && bound.enabled);
-      const modeLabel = bound ? `${bound.triggerMode}${bound.canDropPins ? ' · PINS' : ''}` : 'NOT ADDED';
-      return `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--bg)">
-        <div style="min-width:0">
-          <div style="font-weight:800;font-size:13px">${escapeHtml(b.icon)} @${escapeHtml(b.name)} <span style="font-family:ui-monospace,monospace;font-size:10px;color:${isOn ? 'var(--live)' : 'var(--muted)'}">· ${escapeHtml(modeLabel)}</span></div>
-          <div style="font-size:11px;color:var(--muted);margin-top:2px">${escapeHtml(b.description)}</div>
-        </div>
-        <button type="button" class="icon-btn ${isOn ? 'ok' : ''}" onclick="toggleCrewBot('${escapeHtml(b.name)}', ${isOn ? 'false' : 'true'})">${isOn ? 'REMOVE' : '+ ADD'}</button>
-      </div>`;
-    }).join('') || '<div style="font-size:12px;color:var(--muted)">No django-ergo bots discovered on server.</div>';
+    const catRes = await catResp.json();
+    const bindRes = bindResp.ok ? await bindResp.json() : { bindings: [] };
+    cachedBotsCatalog = catRes.bots || [];
+    cachedBotBindings = new Map((bindRes.bindings || []).map(b => [b.botName, b]));
+    renderBotTiles();
     await loadBotDmHistory();
   } catch (err) {
-    listEl.innerHTML = `<div style="font-size:12px;color:var(--danger)">Failed to load bots: ${escapeHtml(err.message || err)}</div>`;
+    setBotDmError(`Failed to load bots: ${err.message || err}`);
   }
 }
 
 window.toggleCrewBot = async function toggleCrewBot(botName, enable) {
   const slug = activeCrewSlug || 'default';
-  if (enable) {
-    await fetch(`/api/crews/${encodeURIComponent(slug)}/bots`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
-      body: JSON.stringify({ botName, triggerMode: 'DM_ONLY', enabled: true }),
-    });
-  } else {
-    await fetch(`/api/crews/${encodeURIComponent(slug)}/bots/${encodeURIComponent(botName)}`, {
-      method: 'DELETE',
-      headers: { 'X-CSRFToken': getCookie('csrftoken') },
-    });
+  setBotDmError('');
+  try {
+    const resp = enable
+      ? await fetch(`/api/crews/${encodeURIComponent(slug)}/bots`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
+          body: JSON.stringify({ botName, triggerMode: 'DM_ONLY', enabled: true }),
+        })
+      : await fetch(`/api/crews/${encodeURIComponent(slug)}/bots/${encodeURIComponent(botName)}`, {
+          method: 'DELETE',
+          headers: { 'X-CSRFToken': getCookie('csrftoken') },
+        });
+    if (!resp.ok) {
+      const errData = await resp.json().catch(() => ({}));
+      setBotDmError(errData.error || `HTTP ${resp.status}`);
+    }
+    await refreshBotsModal();
+  } catch (err) {
+    setBotDmError(err.message || String(err));
   }
-  await refreshBotsModal();
 };
 
+function fmtDmTime(ms) {
+  try {
+    return new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  } catch (_) {
+    return '';
+  }
+}
+
 async function loadBotDmHistory() {
-  const bot = (document.getElementById('botDmSelect')?.value || 'scout').trim();
+  const bot = activeBotDm || 'scout';
   const log = document.getElementById('botDmLog');
   if (!log) return;
   try {
-    const res = await fetch(`/api/dms/${encodeURIComponent(bot)}/messages?limit=20`).then(r => r.json());
+    const resp = await fetch(`/api/dms/${encodeURIComponent(bot)}/messages?limit=30`);
+    if (!resp.ok) {
+      const errData = await resp.json().catch(() => ({}));
+      setBotDmError(errData.error || `HTTP ${resp.status}`);
+      return;
+    }
+    const res = await resp.json();
     const msgs = (res.messages || []).slice().reverse();
     if (!msgs.length) {
-      log.innerHTML = `<div style="color:var(--muted)">Private 1:1 DM with @${escapeHtml(bot)} — nothing clogged on #MAIN.</div>`;
+      log.innerHTML = `<div style="color:var(--muted);font-size:12px;margin:auto;text-align:center;padding:18px 8px">
+        Private 1:1 DM with <strong>@${escapeHtml(bot)}</strong>.<br/>Tap a quick chip below or type a question — nothing posts to <code>#MAIN</code>.
+      </div>`;
       return;
     }
     log.innerHTML = msgs.map(m => {
       const isBot = m.senderHandle === bot;
-      return `<div style="padding:7px 9px;border-radius:8px;border:1px solid ${isBot ? 'var(--cyan)' : 'var(--border)'};background:${isBot ? 'var(--cyan-soft)' : 'var(--panel)'}">
-        <div style="font-family:ui-monospace,monospace;font-size:10px;font-weight:800;color:${isBot ? 'var(--cyan)' : 'var(--muted)'}">${escapeHtml(m.senderCallsign)}</div>
-        <div style="margin-top:2px;line-height:1.4">${escapeHtml(m.body)}</div>
+      return `<div class="dm-bubble ${isBot ? 'in' : 'out'}">
+        <div class="dm-meta" style="color:${isBot ? 'var(--cyan)' : 'var(--beacon)'}">
+          <span>${escapeHtml(m.senderCallsign)}</span>
+          <span style="color:var(--muted);font-weight:600">${escapeHtml(fmtDmTime(m.sentAtMs))}</span>
+        </div>
+        <div>${escapeHtml(m.body)}</div>
       </div>`;
     }).join('');
     log.scrollTop = log.scrollHeight;
-  } catch (_) {}
+  } catch (err) {
+    setBotDmError(err.message || String(err));
+  }
 }
 
 window.sendBotDm = async function sendBotDm() {
-  const bot = (document.getElementById('botDmSelect')?.value || 'scout').trim();
+  const bot = activeBotDm || 'scout';
   const inp = document.getElementById('botDmInput');
+  const sendBtn = document.getElementById('botDmSendBtn');
+  const log = document.getElementById('botDmLog');
   const text = (inp?.value || '').trim();
   if (!text) return;
+  setBotDmError('');
   inp.value = '';
-  await fetch(`/api/dms/${encodeURIComponent(bot)}/messages`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
-    body: JSON.stringify({
-      body: text,
-      crewSlug: activeCrewSlug || undefined,
-      ...(myCoords || {}),
-    }),
-  });
-  await loadBotDmHistory();
+  if (sendBtn) { sendBtn.disabled = true; sendBtn.textContent = '…'; }
+  if (log) {
+    const tmp = document.createElement('div');
+    tmp.className = 'dm-bubble in';
+    tmp.style.opacity = '0.7';
+    tmp.textContent = `@${bot} is thinking…`;
+    log.appendChild(tmp);
+    log.scrollTop = log.scrollHeight;
+  }
+  try {
+    const resp = await fetch(`/api/dms/${encodeURIComponent(bot)}/messages`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
+      body: JSON.stringify({
+        body: text,
+        crewSlug: activeCrewSlug || undefined,
+        ...(myCoords || {}),
+      }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      setBotDmError(data.error || `HTTP ${resp.status}`);
+    }
+    await loadBotDmHistory();
+  } catch (err) {
+    setBotDmError(err.message || String(err));
+    await loadBotDmHistory();
+  } finally {
+    if (sendBtn) { sendBtn.disabled = false; sendBtn.textContent = 'SEND'; }
+    inp?.focus();
+  }
 };
 
 window.quickBotDm = function quickBotDm(bot, text) {
-  const sel = document.getElementById('botDmSelect');
+  window.selectBotDm(bot);
   const inp = document.getElementById('botDmInput');
-  if (sel) sel.value = bot;
   if (inp) inp.value = text;
   window.sendBotDm();
 };
@@ -2148,13 +2327,14 @@ window.quickBotDm = function quickBotDm(bot, text) {
 window.openBotsModal = function openBotsModal() {
   document.getElementById('botsModal')?.classList.add('open');
   refreshBotsModal();
+  setTimeout(() => document.getElementById('botDmInput')?.focus(), 50);
 };
 window.closeBotsModal = function closeBotsModal() {
   document.getElementById('botsModal')?.classList.remove('open');
 };
 document.getElementById('botsBtn')?.addEventListener('click', () => window.openBotsModal());
-document.getElementById('botDmSelect')?.addEventListener('change', () => loadBotDmHistory());
 document.getElementById('botDmInput')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') window.sendBotDm(); });
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape') window.closeBotsModal(); });
 
 loadDjangoContext().finally(() => connectWs());
 </script>
