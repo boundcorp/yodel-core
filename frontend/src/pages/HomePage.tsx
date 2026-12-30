@@ -49,8 +49,8 @@ export function HomePage({ daylight = false }: { daylight?: boolean }) {
   return (
     <div className="space-y-14">
       {/* Technical Overview & Interactive Mesh Topology */}
-      <section className="grid gap-10 rounded-3xl border border-[var(--yodel-border)] bg-[var(--yodel-surface)] p-8 md:grid-cols-[1.15fr_1fr] md:items-center md:p-11">
-        <div className="space-y-5">
+      <section className="rounded-3xl border border-[var(--yodel-border)] bg-[var(--yodel-surface)] p-8 md:p-11">
+        <div className="max-w-3xl space-y-5">
           <div className="inline-flex items-center gap-2 rounded-full border border-[var(--yodel-beacon)]/40 bg-[var(--yodel-beacon)]/10 px-3 py-1 font-mono text-xs font-extrabold tracking-widest text-[var(--yodel-beacon)] uppercase">
             yodel-core · Open-Source Protocol, Firmware &amp; Self-Hosted Base
           </div>
@@ -83,7 +83,7 @@ export function HomePage({ daylight = false }: { daylight?: boolean }) {
               SELF-HOST &amp; DOCS
             </Link>
           </div>
-          <div className="flex flex-wrap gap-x-5 gap-y-2 pt-2 font-mono text-[11px] text-[var(--yodel-text-secondary)]">
+          <div className="flex flex-wrap gap-x-5 gap-y-2 pt-1 font-mono text-[11px] text-[var(--yodel-text-secondary)]">
             <span>• 915 MHz SF7/500k + CAD SF10/250k</span>
             <span>• AES-256-GCM + Ed25519</span>
             <span>• MIT / Apache-2.0 Core</span>
