@@ -950,11 +950,13 @@ class AuthV2ServerModesTests(TestCase):
             wire2 = yodel_base.seal_packet(sess_idle.passphrase, yodel_base.TYPE_BEACON, 101, 0xA001, 0, pl_gps, 2)
             await yodel_base.deliver_wire_to_console(sess_rx, wire2)
 
-            # 3) LIVE with GPS (FLAG_IDLE clear)
+            # 3) LIVE with GPS + Wire v3 DeviceCert (0x02) must NOT be misclassified as IDLE!
+            fake_cert = b"\xAA" * 134
             pl_live = (
                 struct.pack(">BB", 91, len(raw_name))
                 + raw_name
-                + struct.pack(">Biih", yodel_base.BEACON_FLAG_GPS, 378270000, -1224995000, 140)
+                + struct.pack(">Biih", yodel_base.BEACON_FLAG_GPS | yodel_base.BEACON_FLAG_CERT, 378270000, -1224995000, 140)
+                + fake_cert
             )
             wire3 = yodel_base.seal_packet(sess_idle.passphrase, yodel_base.TYPE_BEACON, 101, 0xA001, 0, pl_live, 3)
             await yodel_base.deliver_wire_to_console(sess_rx, wire3)

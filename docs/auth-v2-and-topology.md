@@ -68,7 +68,7 @@ Replaces the legacy binary `LIVE / PAUSED` toggle with three intuitive per-crew 
 | **`DISCONNECTED`** | ⭘ `OFFLINE` | **Closed** (drops crew `/ws` socket, stops IP RX) | **OFF** | **OFF** | **OFF** | **Hidden** (leaves online roster) | Local cached history only |
 
 ### Wire Presence Signal (`BEACON`)
-- `BEACON` flags bit `0x02` (`FLAG_IDLE`):
+- `BEACON` flags bit `0x08` (`FLAG_IDLE`, orthogonal to `0x01` GPS, `0x02` Wire v3 `DeviceCert`, `0x04` `inventoryHash`):
   - `0` → peer is **`LIVE`** (rendered active/bright in Roster & Map).
   - `1` → peer is **`IDLE`** (rendered dimmed/greyed with `Idle` badge so teammates know they can read captions/receive notifications but are not live on voice).
   - When transitioning to **`DISCONNECTED`**, the client closes the crew's WebSocket and ceases transmitting beacons; the server purges cached presence for that sender so they disappear immediately from the online roster.
