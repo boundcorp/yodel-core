@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { AppScreenshotShowcase } from '../components/AppScreenshotShowcase';
@@ -46,12 +47,44 @@ const PILLARS = [
   },
 ];
 
+const HERO_SCENES = [
+  {
+    id: 'snowboard',
+    label: 'Snowboard Squad',
+    image: 'hero/hero-snowboard.jpg',
+    alt: 'Snowboarder carving down a sunlit snow slope at golden hour wearing a helmet and goggles',
+    useCaseIdx: 0,
+  },
+  {
+    id: 'atv',
+    label: 'ATV Off-Road',
+    image: 'hero/hero-atv.jpg',
+    alt: 'Off-road ATV rider tearing along a high-desert mountain dirt trail at golden hour',
+    useCaseIdx: 0,
+  },
+  {
+    id: 'taxi',
+    label: 'City Fleet',
+    image: 'hero/hero-taxi.jpg',
+    alt: 'City fleet driver at twilight wearing a discreet lapel comms clip in a modern cab',
+    useCaseIdx: 1,
+  },
+  {
+    id: 'field',
+    label: 'Field Ops',
+    image: 'hero/hero-field.jpg',
+    alt: 'Park service field worker on a forested ridge using a shoulder-mounted radio mic at golden hour',
+    useCaseIdx: 2,
+  },
+];
+
 const USE_CASES = [
   {
     badge: 'SQUAD CHAT · OFF-GRID RF',
     accent: 'text-[var(--yodel-beacon)] border-[var(--yodel-beacon)]/40 bg-[var(--yodel-beacon)]/10',
     borderAccent: 'border-[var(--yodel-beacon)]/40 hover:border-[var(--yodel-beacon)]',
     iconColor: 'var(--yodel-beacon)',
+    sceneIdx: 0,
     title: 'Snowboard & Moto Squads',
     body: 'Zero-signup off-grid crews for riders on trails, tracks, and slopes. Scan a QR code with your buddies, keep music streaming in stereo A2DP, and talk hands-free with pocket PTT or neural wake words — even at speed in heavy wind.',
     tags: ['Off-Grid QR Crews', '-27.7 dB Wind Cut', 'Auto-ARQ Repair'],
@@ -74,6 +107,7 @@ const USE_CASES = [
     accent: 'text-[var(--yodel-repaired)] border-[var(--yodel-repaired)]/40 bg-[var(--yodel-repaired)]/10',
     borderAccent: 'border-[var(--yodel-repaired)]/40 hover:border-[var(--yodel-repaired)]',
     iconColor: 'var(--yodel-repaired)',
+    sceneIdx: 2,
     title: 'Fleet Management & Dispatch',
     body: 'Cloud-based online crews for taxi, delivery, courier, and commercial fleets. Manage verified user profiles, per-channel membership, revocable invites, short-lived broadcast TX grants, 1:1 DMs, and live dispatch console audio.',
     tags: ['Online Crew RBAC', 'TxGrant Leases', '1:1 DMs & Console'],
@@ -91,6 +125,7 @@ const USE_CASES = [
     accent: 'text-[var(--yodel-live)] border-[var(--yodel-live)]/40 bg-[var(--yodel-live)]/10',
     borderAccent: 'border-[var(--yodel-live)]/40 hover:border-[var(--yodel-live)]',
     iconColor: 'var(--yodel-live)',
+    sceneIdx: 3,
     title: 'Field & Public-Land Operations',
     body: 'Sovereign comms for remote field teams — forestry, rangers, wildland crews, utility lineworkers, and patrol units. Run an air-gapped base server with one-time QR enrollment, Blind RF Repeaters, encrypted GPS rally pins, and Detached Netsplit Sync.',
     tags: ['Air-Gapped Base', 'Detached Netsplit Sync', 'Encrypted GPS Pins'],
@@ -105,50 +140,117 @@ const USE_CASES = [
 ];
 
 export function HomePage({ daylight }: { daylight: boolean }) {
+  const [sceneIdx, setSceneIdx] = useState(0);
+  const [pausedCycle, setPausedCycle] = useState(false);
+
+  useEffect(() => {
+    if (pausedCycle) return;
+    const id = window.setInterval(() => {
+      setSceneIdx((prev) => (prev + 1) % HERO_SCENES.length);
+    }, 5500);
+    return () => window.clearInterval(id);
+  }, [pausedCycle]);
+
+  const activeScene = HERO_SCENES[sceneIdx];
+
   return (
     <div className="space-y-16">
-      {/* Splash Hero: 3 Clear Use Cases */}
-      <section className="relative overflow-hidden rounded-3xl border border-[var(--yodel-border)] bg-[var(--yodel-surface)] p-7 md:p-12">
-        <div
-          className="pointer-events-none absolute -top-28 right-0 h-72 w-72 rounded-full opacity-20 blur-3xl"
-          style={{ background: 'radial-gradient(circle, var(--yodel-beacon), transparent 70%)' }}
-        />
-        <div
-          className="pointer-events-none absolute -bottom-28 left-0 h-72 w-72 rounded-full opacity-15 blur-3xl"
-          style={{ background: 'radial-gradient(circle, var(--yodel-repaired), transparent 70%)' }}
-        />
+      {/* Splash Hero: Rotating Photographic Backdrop + 3 Clear Use Cases */}
+      <section
+        className="relative overflow-hidden rounded-3xl border border-[var(--yodel-border)] bg-[#0b1016] p-7 text-[#f4f7fa] md:p-12"
+        onMouseEnter={() => setPausedCycle(true)}
+        onMouseLeave={() => setPausedCycle(false)}
+      >
+        {/* Crossfading Full-Bleed Background Photographs */}
+        <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+          {HERO_SCENES.map((scene, idx) => {
+            const isActive = idx === sceneIdx;
+            return (
+              <img
+                key={scene.id}
+                src={assetUrl(scene.image)}
+                alt={scene.alt}
+                className="absolute inset-0 h-full w-full object-cover object-[70%_35%] transition-all duration-[1200ms] ease-out"
+                style={{
+                  opacity: isActive ? 0.72 : 0,
+                  transform: isActive ? 'scale(1.03)' : 'scale(1.0)',
+                }}
+              />
+            );
+          })}
+          {/* Directional legibility scrim: strong dark left + bottom floor so headlines & cards stay crisp */}
+          <div
+            className="absolute inset-0"
+            style={{
+              background:
+                'linear-gradient(95deg, rgba(11,16,22,0.92) 0%, rgba(11,16,22,0.70) 44%, rgba(11,16,22,0.22) 100%)',
+            }}
+          />
+          <div
+            className="absolute inset-0"
+            style={{
+              background:
+                'linear-gradient(180deg, rgba(11,16,22,0.16) 0%, rgba(11,16,22,0.40) 55%, rgba(11,16,22,0.94) 100%)',
+            }}
+          />
+        </div>
 
-        <div className="relative space-y-8">
-          <div className="max-w-3xl space-y-5">
-            <div className="inline-flex items-center gap-2 rounded-full border border-[var(--yodel-beacon)]/40 bg-[var(--yodel-beacon)]/10 px-3 py-1 text-xs font-extrabold tracking-widest text-[var(--yodel-beacon)] uppercase">
+        <div className="relative space-y-7">
+          {/* Top Bar: Positioning Eyebrow + Single-Row Scene Switcher */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="inline-flex items-center gap-2 rounded-full border border-[#ff6a2b]/50 bg-[#0b1016]/75 px-3 py-1 text-xs font-extrabold tracking-widest text-[#ff824d] uppercase backdrop-blur-sm">
               Open-Source Voice Mesh Radio · Off-Grid RF + Cloud &amp; Self-Hosted Servers
             </div>
-            <h1 className="text-4xl font-black tracking-tight md:text-6xl md:leading-[1.05]">
+
+            {/* Interactive Scene Switcher Pills */}
+            <div className="inline-flex flex-wrap items-center gap-1 rounded-2xl border border-white/15 bg-[#0b1016]/75 p-1.5 backdrop-blur-md">
+              {HERO_SCENES.map((scene, idx) => {
+                const active = idx === sceneIdx;
+                return (
+                  <button
+                    key={scene.id}
+                    type="button"
+                    onClick={() => setSceneIdx(idx)}
+                    className={`cursor-pointer whitespace-nowrap rounded-xl px-2.5 py-1.5 font-mono text-[10px] font-black tracking-wider uppercase transition ${
+                      active
+                        ? 'bg-[#ff6a2b] text-[#0b1016]'
+                        : 'text-[#b7c7d8] hover:bg-white/10 hover:text-white'
+                    }`}
+                  >
+                    {scene.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="max-w-3xl space-y-5">
+            <h1 className="text-4xl font-black tracking-tight text-white drop-shadow-sm md:text-6xl md:leading-[1.05]">
               Talk anywhere. Off-grid, on-road, or in the field.
             </h1>
-            <p className="text-base leading-relaxed text-[var(--yodel-text-secondary)] md:text-lg">
-              <strong className="text-[var(--yodel-text)]">Yodel</strong> unifies pocket{' '}
-              <strong className="text-[var(--yodel-text)]">915 MHz LoRa voice mesh</strong> with
-              cloud-based online crews, server RBAC, and automatic detached netsplit sync — so
-              riders, commercial fleets, and remote field teams stay connected whether they have
-              five bars or zero.
+            <p className="max-w-2xl text-base leading-relaxed text-[#d4e0ec] md:text-lg">
+              <strong className="text-white">Yodel</strong> unifies pocket{' '}
+              <strong className="text-white">915 MHz LoRa voice mesh</strong> with cloud-based
+              online crews, server RBAC, and automatic detached netsplit sync — so riders,
+              commercial fleets, and remote field teams stay connected whether they have five bars
+              or zero.
             </p>
             <div className="flex flex-wrap gap-3 pt-1">
               <Link
                 to="/build"
-                className="rounded-xl bg-[var(--yodel-beacon)] px-5 py-3 text-sm font-black tracking-wide text-white transition hover:opacity-90"
+                className="rounded-xl bg-[#ff6a2b] px-5 py-3 text-sm font-black tracking-wide text-[#0b1016] transition hover:bg-[#ff7f49]"
               >
                 BUILD DIY HARDWARE →
               </Link>
               <Link
                 to="/docs"
-                className="rounded-xl border border-[var(--yodel-border)] bg-[var(--yodel-panel)] px-5 py-3 text-sm font-extrabold text-[var(--yodel-text)] transition hover:border-[var(--yodel-beacon)]"
+                className="rounded-xl border border-white/25 bg-[#0b1016]/70 px-5 py-3 text-sm font-extrabold text-white backdrop-blur-sm transition hover:border-[#ff6a2b]"
               >
                 READ DOCS &amp; PROTOCOL
               </Link>
               <Link
                 to="/device"
-                className="rounded-xl border border-[var(--yodel-beacon)]/40 bg-[var(--yodel-beacon)]/10 px-5 py-3 text-sm font-extrabold text-[var(--yodel-beacon)] transition hover:bg-[var(--yodel-beacon)]/20"
+                className="rounded-xl border border-[#ff6a2b]/60 bg-[#ff6a2b]/15 px-5 py-3 text-sm font-extrabold text-[#ff9366] backdrop-blur-sm transition hover:bg-[#ff6a2b]/25"
               >
                 YODEL POD · COMING SOON
               </Link>
@@ -157,44 +259,51 @@ export function HomePage({ daylight }: { daylight: boolean }) {
 
           {/* 3 Use-Case Splash Cards */}
           <div className="grid gap-4 lg:grid-cols-3">
-            {USE_CASES.map((uc) => (
-              <div
-                key={uc.title}
-                className={`flex min-w-0 flex-col justify-between rounded-2xl border bg-[var(--yodel-bg)]/90 p-5 transition ${uc.borderAccent}`}
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span
-                      className={`inline-block rounded-full border px-2.5 py-0.5 text-[10px] font-black tracking-widest ${uc.accent}`}
-                    >
-                      {uc.badge}
-                    </span>
-                    <span
-                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--yodel-border)] bg-[var(--yodel-surface)]"
-                      style={{ color: uc.iconColor }}
-                    >
-                      {uc.icon}
-                    </span>
+            {USE_CASES.map((uc, idx) => {
+              const isHighlighted = activeScene.useCaseIdx === idx;
+              return (
+                <div
+                  key={uc.title}
+                  onMouseEnter={() => setSceneIdx(uc.sceneIdx)}
+                  onClick={() => setSceneIdx(uc.sceneIdx)}
+                  className={`flex min-w-0 cursor-pointer flex-col justify-between rounded-2xl border bg-[var(--yodel-surface)]/92 p-5 text-[var(--yodel-text)] backdrop-blur-md transition ${
+                    isHighlighted ? `${uc.borderAccent} ring-1 ring-[#ff6a2b]/40` : uc.borderAccent
+                  }`}
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={`inline-block rounded-full border px-2.5 py-0.5 text-[10px] font-black tracking-widest ${uc.accent}`}
+                      >
+                        {uc.badge}
+                      </span>
+                      <span
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--yodel-border)] bg-[var(--yodel-bg)]"
+                        style={{ color: uc.iconColor }}
+                      >
+                        {uc.icon}
+                      </span>
+                    </div>
+                    <h2 className="mt-3.5 text-xl font-black tracking-tight text-[var(--yodel-text)]">
+                      {uc.title}
+                    </h2>
+                    <p className="mt-2 text-sm leading-relaxed text-[var(--yodel-text-secondary)]">
+                      {uc.body}
+                    </p>
                   </div>
-                  <h2 className="mt-3.5 text-xl font-black tracking-tight text-[var(--yodel-text)]">
-                    {uc.title}
-                  </h2>
-                  <p className="mt-2 text-sm leading-relaxed text-[var(--yodel-text-secondary)]">
-                    {uc.body}
-                  </p>
+                  <div className="mt-4 flex flex-wrap gap-1.5 border-t border-[var(--yodel-border)] pt-3">
+                    {uc.tags.map((tag) => (
+                      <span
+                        key={tag}
+                        className="rounded-md border border-[var(--yodel-border)] bg-[var(--yodel-bg)] px-2 py-0.5 font-mono text-[10px] font-bold text-[var(--yodel-text-secondary)]"
+                      >
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
                 </div>
-                <div className="mt-4 flex flex-wrap gap-1.5 border-t border-[var(--yodel-border)] pt-3">
-                  {uc.tags.map((tag) => (
-                    <span
-                      key={tag}
-                      className="rounded-md border border-[var(--yodel-border)] bg-[var(--yodel-surface)] px-2 py-0.5 font-mono text-[10px] font-bold text-[var(--yodel-text-secondary)]"
-                    >
-                      {tag}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       </section>
@@ -306,11 +415,12 @@ export function HomePage({ daylight }: { daylight: boolean }) {
             <div className="text-xs font-black tracking-widest text-[var(--yodel-beacon)] uppercase">
               Dedicated Hardware Venture · Coming Soon
             </div>
-            <h3 className="mt-2 text-2xl font-black">Yodel External Voice Mesh Pod</h3>
+            <h3 className="mt-2 text-2xl font-black">Yodel All-in-One Standalone Pod</h3>
             <p className="mt-2 text-sm leading-relaxed text-[var(--yodel-text-secondary)]">
-              We are engineering a purpose-built external radio audio pod combining Nordic nRF5340
-              BLE LE Audio (LC3), Sub-GHz 915 MHz LoRa + FLRC, a giant tactile PTT paddle, rotary
-              channel ring, and cold-weather battery management.
+              One standalone clip-on base unit combining 915 MHz LoRa, Dual-Mode A2DP stereo music
+              mixing, on-chip voice-trained wake words, a sunlight-readable Reflective MIP LCD, and
+              a single waterproof locking port for modular Helmet, Headband, Shoulder Mic, and
+              Handlebar PTT kits.
             </p>
           </div>
           <div className="mt-6">

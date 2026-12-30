@@ -1,5 +1,6 @@
 import datetime
 import json
+import os
 import re
 import secrets
 import time
@@ -87,11 +88,18 @@ def _get_runtime_stats() -> dict:
         return {"opus": False, "stt": "loading", "topics": 0, "rawClients": 0, "consoleClients": 0, "packetsRelayed": 0}
 
 
+def _default_console_url() -> str:
+    raw = os.environ.get("YODEL_CONSOLE_URL", "/").strip() or "/"
+    return raw if raw.startswith("/") and not raw.startswith("//") else "/"
+
+
 def console_view(request: HttpRequest) -> HttpResponse:
     cfg = _get_server_cfg()
     if cfg.require_browser_auth and not request.user.is_authenticated:
         return redirect(f"/login/?next={request.path}")
-    return FileResponse(STATIC_INDEX.open("rb"), content_type="text/html; charset=utf-8")
+    resp = FileResponse(STATIC_INDEX.open("rb"), content_type="text/html; charset=utf-8")
+    resp["Cache-Control"] = "no-store, no-cache, must-revalidate"
+    return resp
 
 
 def _build_ws_url(request: HttpRequest) -> str:
@@ -121,10 +129,11 @@ def _login_context(request: HttpRequest, cfg: ServerConfig, **extra) -> dict:
 @require_http_methods(["GET", "POST"])
 def login_view(request: HttpRequest) -> HttpResponse:
     cfg = _get_server_cfg()
+    default_next = _default_console_url()
     if request.user.is_authenticated:
-        return redirect("/")
+        return redirect(default_next)
     error = None
-    raw_next = (request.GET.get("next") or request.POST.get("next") or "/").strip()
+    raw_next = (request.GET.get("next") or request.POST.get("next") or default_next).strip()
     if (
         raw_next.startswith("/")
         and not raw_next.startswith("//")
@@ -137,7 +146,7 @@ def login_view(request: HttpRequest) -> HttpResponse:
     ):
         next_url = raw_next
     else:
-        next_url = "/"
+        next_url = default_next
 
     if request.method == "POST":
         username = request.POST.get("username", "").strip()
@@ -172,11 +181,11 @@ def register_view(request: HttpRequest) -> HttpResponse:
         else:
             user = User.objects.create_user(username=username, password=password)
             login(request, user)
-            return redirect("/")
+            return redirect(_default_console_url())
     return render(
         request,
         "login.html",
-        _login_context(request, cfg, register_mode=True, allow_registration=True, error=error, next="/"),
+        _login_context(request, cfg, register_mode=True, allow_registration=True, error=error, next=_default_console_url()),
     )
 
 

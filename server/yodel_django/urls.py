@@ -34,5 +34,7 @@ urlpatterns = [
     path("api/pair/start", views.pair_start_view, name="api_pair_start"),
     path("api/pair/approve", views.pair_approve_view, name="api_pair_approve"),
     path("api/pair/status/<str:session_id>", views.pair_status_view, name="api_pair_status"),
+    path("console/", views.console_view, name="console_path"),
+    path("console", views.console_view, name="console_path_noslash"),
     path("", views.console_view, name="console"),
 ]
