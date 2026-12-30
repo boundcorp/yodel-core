@@ -321,19 +321,28 @@ async def _handle_console_ws(scope, receive, send):
 
     await send({"type": "websocket.accept"})
     adapter = AsgiWebSocketAdapter(send)
-    display_name = (
+    raw_display = (
         user.username
         if user
         else (auth["bearer_ident"].get("handle") or f"KEY-{auth['bearer_ident']['sub'][:4]}")
         if auth["bearer_ident"]
         else "BASE-DESK"
     )
+    # Give desktop web sessions a distinct device label (e.g. "LEEWARD · WEB") so running
+    # phone + desktop simultaneously never collides with the phone's hardware Ed25519 callsign.
+    upper_base = raw_display.upper()
+    default_console_callsign = (
+        upper_base[:16]
+        if upper_base == "BASE-DESK" or upper_base.endswith("WEB")
+        else f"{upper_base[:10]} · WEB"
+    )
     sess = yodel_base.ConsoleSession(
         ws=adapter,
-        callsign=display_name.upper()[:16],
+        callsign=default_console_callsign,
         encoder=yodel_base.OPUS.new_encoder(8000),
         decoder=yodel_base.OPUS.new_decoder(),
     )
+    sess.device_cert_bytes = _get_bot_identity().issue_console_device_cert(sess.sender_id)
     sess.topic = yodel_base.compute_crew_topic_hex(sess.passphrase)
     yodel_base.BROKER.add_console(sess.topic, sess)
     pub_crews = await _get_public_crews_payload()
@@ -369,8 +378,12 @@ async def _handle_console_ws(scope, receive, send):
                     req_sid = data.get("senderId")
                     if isinstance(req_sid, int) and 1 <= req_sid <= 0xFFFE:
                         sess.sender_id = req_sid
+                    sess.device_cert_bytes = _get_bot_identity().issue_console_device_cert(sess.sender_id)
                     sess.passphrase = str(data.get("passphrase", "open-mesh") or "open-mesh")
-                    sess.callsign = str(data.get("callsign", sess.callsign) or "BASE-DESK")[:16]
+                    req_cs = str(data.get("callsign", sess.callsign) or default_console_callsign).strip()[:16]
+                    if user and req_cs.upper() == user.username.upper():
+                        req_cs = default_console_callsign
+                    sess.callsign = req_cs
                     req_mode = str(data.get("participationMode", sess.participation_mode) or "LIVE").upper()
                     sess.participation_mode = "IDLE" if req_mode == "IDLE" else "LIVE"
                     try:

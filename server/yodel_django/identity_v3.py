@@ -240,6 +240,15 @@ class ServerBotIdentity:
             return None
         return open_x25519_sealed_box(self.x_priv, raw)
 
+    def issue_console_device_cert(self, device_id: int) -> bytes:
+        """Issue a canonical 134-byte Wire v3 DeviceCert signed by this server's persistent Ed25519 key."""
+        cert = DeviceCert.issue(
+            user_priv=self.ed_priv,
+            device_pub=self.ed_pub,
+            device_id=device_id & 0xFFFF,
+        )
+        return cert.to_bytes()
+
     def _load_or_create(self) -> tuple[Ed25519PrivateKey, X25519PrivateKey]:
         if self.path.exists():
             try:

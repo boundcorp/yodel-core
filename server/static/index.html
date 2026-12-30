@@ -912,8 +912,12 @@ async function loadDjangoContext() {
       userBadge.style.display = 'inline-flex';
       logoutLink.style.display = 'inline-flex';
       if (me.isStaff || me.isServerOwner) adminLink.style.display = 'inline-flex';
-      if (!localStorage.getItem('yodel_callsign')) {
-        document.getElementById('callsign').value = me.username.toUpperCase().slice(0, 16);
+      const savedCs = (localStorage.getItem('yodel_callsign') || '').trim();
+      const rawUserUpper = me.username.toUpperCase().slice(0, 16);
+      const webCallsign = `${me.username.toUpperCase().slice(0, 10)} · WEB`;
+      if (!savedCs || savedCs.toUpperCase() === rawUserUpper) {
+        document.getElementById('callsign').value = webCallsign;
+        localStorage.setItem('yodel_callsign', webCallsign);
       }
     }
     serverCrews = me.crews || [];

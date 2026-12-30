@@ -547,6 +547,7 @@ class ConsoleSession:
     active_frame_idx: int = 0
     active_tx_pcm: List[bytes] = field(default_factory=list)
     tx_started_ms: float = 0.0
+    device_cert_bytes: Optional[bytes] = None
     peers: Dict[int, str] = field(default_factory=dict)
     media_chunks: Dict[tuple, Dict[int, bytes]] = field(default_factory=dict)
     rx_clip_pcm: Dict[Tuple[int, int, int], List[bytes]] = field(default_factory=dict)
@@ -1095,17 +1096,21 @@ async def handle_console_ws(request: web.Request) -> web.WebSocketResponse:
 async def send_console_beacon(sess: ConsoleSession, lat=None, lon=None, alt_m=None) -> None:
     raw_name = sess.callsign.encode("utf-8")[:16]
     pl = struct.pack(">BB", 100, len(raw_name)) + raw_name
+    has_gps = lat is not None and lon is not None
+    has_cert = isinstance(sess.device_cert_bytes, (bytes, bytearray)) and len(sess.device_cert_bytes) == 134
     idle_bit = BEACON_FLAG_IDLE if sess.participation_mode == "IDLE" else 0x00
-    if lat is not None and lon is not None:
-        pl += struct.pack(
-            ">Biih",
-            BEACON_FLAG_GPS | idle_bit,
-            int(round(float(lat) * 1e7)),
-            int(round(float(lon) * 1e7)),
-            int(alt_m or 0),
-        )
-    elif idle_bit:
-        pl += struct.pack(">B", idle_bit)
+    flags = (BEACON_FLAG_GPS if has_gps else 0) | (BEACON_FLAG_CERT if has_cert else 0) | idle_bit
+    if flags:
+        pl += struct.pack(">B", flags)
+        if has_gps:
+            pl += struct.pack(
+                ">iih",
+                int(round(float(lat) * 1e7)),
+                int(round(float(lon) * 1e7)),
+                int(alt_m or 0),
+            )
+        if has_cert:
+            pl += bytes(sess.device_cert_bytes)
     sess.nonce_counter += 1
     wire = seal_packet(sess.passphrase, TYPE_BEACON, sess.room_id, sess.sender_id, 0, pl, sess.nonce_counter)
     await BROKER.broadcast_wire(sess.topic, wire, exclude_console=sess)

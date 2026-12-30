@@ -1035,10 +1035,20 @@ def _fetch_cloud_handle_record(cloud_issuer_url: str, handle: str) -> dict | Non
                 if resp.status == 200:
                     data = json.loads(resp.read().decode("utf-8"))
                     pub = str(data.get("userPubHex", "")).strip().lower()
+                    raw_auth = data.get("authorizedPubHexes")
+                    auth_keys = []
                     if _HEX64_RE.match(pub):
+                        auth_keys.append(pub)
+                    if isinstance(raw_auth, list):
+                        for k in raw_auth:
+                            ks = str(k).strip().lower()
+                            if _HEX64_RE.match(ks) and ks not in auth_keys:
+                                auth_keys.append(ks)
+                    if auth_keys:
                         return {
                             "handle": str(data.get("handle", clean)).strip().lower(),
-                            "userPubHex": pub,
+                            "userPubHex": auth_keys[0],
+                            "authorizedPubHexes": auth_keys,
                         }
         except (urllib.error.URLError, TimeoutError, ValueError, json.JSONDecodeError):
             continue
@@ -1079,7 +1089,8 @@ def auth_federate_view(request: HttpRequest) -> JsonResponse:
             {"error": f"Could not verify @{req_handle} with Yodel Cloud ({cfg.cloud_issuer_url})"},
             status=502,
         )
-    if cloud_rec["userPubHex"] != cert.user_pub_hex:
+    allowed_keys = cloud_rec.get("authorizedPubHexes") or [cloud_rec["userPubHex"]]
+    if cert.user_pub_hex not in allowed_keys:
         return JsonResponse(
             {"error": "KEY_COLLISION: DeviceCert root key does not match Yodel Cloud @handle"},
             status=403,
