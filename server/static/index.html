@@ -1577,7 +1577,12 @@ function formatShortClock(ms) {
   }
 }
 
+const renderedHistoryIds = new Set();
+
 function renderSyncedMessageRecord(m) {
+  const histKey = `${m.crewSlug || ''}:${m.id || `${m.roomId}:${m.senderId}:${m.clipId}`}`;
+  if (renderedHistoryIds.has(histKey)) return;
+  renderedHistoryIds.add(histKey);
   const isDetached = Boolean(m.isDetached);
   const sentStr = formatShortClock(m.sentAtMs);
   const syncedStr = formatShortClock(m.syncedAtMs);
@@ -1588,40 +1593,59 @@ function renderSyncedMessageRecord(m) {
   const subParts = [];
   if (m.durationMs) subParts.push(`${(m.durationMs / 1000).toFixed(1)}s`);
   if (isDetached && m.bridgedBy) subParts.push(`Bridged after netsplit by ${m.bridgedBy}`);
+  const fallbackQuote =
+    m.kind === 'PIN'
+      ? `◆ Rally Pin: ${m.pinLabel || 'Rally Point'}`
+      : m.kind === 'VOICE' && m.durationMs
+        ? `🎙 Voice clip (${(m.durationMs / 1000).toFixed(1)}s)`
+        : null;
+  if (m.kind === 'PIN' && m.lat != null && m.lon != null) {
+    pins.push({
+      who: m.senderCallsign || 'CREW',
+      label: m.pinLabel || 'Rally Point',
+      lat: m.lat,
+      lon: m.lon,
+      altM: 0,
+      ts: m.sentAtMs || Date.now(),
+    });
+    syncMapMarkers();
+  }
   addFeedCard({
     who: whoLabel,
     badge: detachedTag,
-    badgeClass: isDetached ? 'amber' : '',
+    badgeClass: isDetached ? 'amber' : (m.kind === 'VOICE' ? 'live' : ''),
     roomId: m.roomId || activeRoomId,
     accentColor: isDetached ? 'var(--amber)' : riderColor(m.senderId),
-    quote: m.transcript || (m.pinLabel ? `◆ Rally Pin: ${m.pinLabel}` : null),
+    quote: m.transcript || fallbackQuote,
     sub: subParts.join(' · ') || null,
+    tsText: sentStr || null,
   });
 }
 
 async function loadCrewMessageHistory(slug) {
   if (!slug) return;
   try {
-    const r = await fetch(`/api/crews/${encodeURIComponent(slug)}/messages?limit=30`);
+    const r = await fetch(`/api/crews/${encodeURIComponent(slug)}/messages?limit=50`);
     if (!r.ok) return;
     const d = await r.json();
     const msgs = Array.isArray(d.messages) ? d.messages.slice().reverse() : [];
     for (const m of msgs) {
-      if (m.isDetached || m.transcript || m.pinLabel) {
+      if (m.isDetached || m.transcript || m.pinLabel || m.durationMs) {
         renderSyncedMessageRecord(m);
       }
     }
+    applyRoomFilter();
   } catch (_) {}
 }
 
 // --- Feed cards ---
-function addFeedCard({ who, badge, badgeClass = '', roomId = activeRoomId, out = false, accentColor = null, quote = null, sub = null, imgUrl = null, replayChunks = null, onClickLoc = null }) {
+function addFeedCard({ who, badge, badgeClass = '', roomId = activeRoomId, out = false, accentColor = null, quote = null, sub = null, imgUrl = null, replayChunks = null, onClickLoc = null, tsText = null }) {
   if (emptyFeed) emptyFeed.style.display = 'none';
   const div = document.createElement('div');
   div.className = 'msg' + (out ? ' out' : '');
   div.dataset.roomId = String(roomId || 0);
   if (accentColor && !out) div.style.borderLeftColor = accentColor;
-  const ts = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const ts = tsText || new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
   div.innerHTML = `<div class="msg-hdr"><div class="msg-who"><span class="who-txt"></span>${badge ? `<span class="badge ${badgeClass}"></span>` : ''}</div><span class="msg-ts">${ts}</span></div>`;
   div.querySelector('.who-txt').textContent = who;
   if (badge) div.querySelector('.badge').textContent = badge;

@@ -40,6 +40,7 @@ from django.http import parse_cookie
 
 from yodel_django.background_stt import BACKGROUND_STT
 from yodel_django.config_loader import sync_toml_to_db
+from yodel_django.crew_archive import ONLINE_CREW_ARCHIVE
 from yodel_django.identity_v3 import verify_session_token
 from yodel_django.models import Crew, IdentityHandle, ServerConfig
 from yodel_django.rf_gateway import RF_GATEWAY, SWARM_NACK_CACHE
@@ -77,6 +78,10 @@ BACKGROUND_STT.configure_runtime(
 yodel_base.BROKER.add_wire_observer(BACKGROUND_STT.on_wire_packet)
 _bg_synced = BACKGROUND_STT.sync_from_django_db(_get_bot_identity())
 print(f"[yodel-base] phone-only background STT ready ({_bg_synced} invited crew(s); blind by default)", flush=True)
+
+_archived_crews = ONLINE_CREW_ARCHIVE.sync_from_db()
+yodel_base.BROKER.add_wire_observer(ONLINE_CREW_ARCHIVE.on_wire_packet)
+print(f"[yodel-base] persistent history archiver ready ({_archived_crews} hosted online crew(s))", flush=True)
 
 SWARM_NACK_CACHE.configure_broadcast(
     lambda topic, wire: yodel_base.BROKER.broadcast_wire(topic, wire, source="swarm_cache")
@@ -363,6 +368,12 @@ async def _handle_console_ws(scope, receive, send):
                         sess.room_id = 101
                     sess.topic = yodel_base.compute_crew_topic_hex(sess.passphrase)
                     yodel_base.BROKER.add_console(sess.topic, sess)
+                    ONLINE_CREW_ARCHIVE.register_sender(
+                        sess.topic,
+                        sess.sender_id,
+                        sess.callsign,
+                        user.username if user else "",
+                    )
                     await yodel_base.send_console_beacon(sess, data.get("lat"), data.get("lon"), data.get("altM"))
                     await adapter.send_json({
                         "kind": "configured",

@@ -1521,3 +1521,81 @@ class DjangoErgoBotsAndDmFirstTests(TestCase):
         r_del = c_own.delete("/api/crews/bound-corp/bots/scout")
         self.assertEqual(r_del.status_code, 200)
         self.assertEqual(DirectMessage.objects.filter(sender_handle="scout", recipient_handle="leeward").count(), 4)
+
+    def test_online_crew_archive_persists_live_voice_text_and_pins(self):
+        import yodel_base
+        from django.contrib.auth import get_user_model
+        from yodel_django.crew_archive import OnlineCrewArchiver
+        from yodel_django.models import Crew, CrewMessageRecord
+
+        User = get_user_model()
+        owner = User.objects.create_user("leeward", "lee@example.com", "pass123456")
+        online = Crew.objects.create(
+            slug="bound-corp",
+            name="Bound Corp",
+            crew_type=Crew.CREW_TYPE_ONLINE,
+            owner=owner,
+            passphrase="hosted-online-secret",
+        )
+        offgrid = Crew.objects.create(
+            slug="trail-rf",
+            name="Trail RF",
+            crew_type=Crew.CREW_TYPE_OFF_GRID,
+            owner=owner,
+            passphrase="blind-offgrid-secret",
+        )
+        arch = OnlineCrewArchiver()
+        self.assertEqual(arch.sync_from_db(), 1)
+
+        online_topic = yodel_base.compute_crew_topic_hex(online.passphrase)
+        offgrid_topic = yodel_base.compute_crew_topic_hex(offgrid.passphrase)
+
+        # 1. BEACON populates sender callsign
+        raw_cs = b"LEEWARD"
+        beacon_pl = struct.pack(">BB", 98, len(raw_cs)) + raw_cs + struct.pack(">B", 0)
+        w_beacon = yodel_base.seal_packet(online.passphrase, yodel_base.TYPE_BEACON, 101, 0x1234, 0, beacon_pl, 1)
+        arch.process_wire_sync(online_topic, w_beacon)
+
+        # 2. CLIP_END -> CLIP_TRANSCRIPT merges into 1 persisted VOICE record with transcript
+        end_pl = struct.pack(">BHH", yodel_base.CODEC_OPUS_8K, 25, 1500)
+        w_end = yodel_base.seal_packet(online.passphrase, yodel_base.TYPE_CLIP_END, 101, 0x1234, 42, end_pl, 2)
+        self.assertTrue(arch.process_wire_sync(online_topic, w_end))
+
+        tr_bytes = b"Testing live persistence on main"
+        tr_pl = struct.pack(">B", len(tr_bytes)) + tr_bytes
+        w_tr = yodel_base.seal_packet(online.passphrase, yodel_base.TYPE_CLIP_TRANSCRIPT, 101, 0x1234, 42, tr_pl, 3)
+        self.assertTrue(arch.process_wire_sync(online_topic, w_tr))
+
+        # 3. Standalone TEXT clip
+        txt_bytes = b"Meet at staging in 5"
+        w_txt = yodel_base.seal_packet(online.passphrase, yodel_base.TYPE_CLIP_TRANSCRIPT, 101, 0x1234, 43, struct.pack(">B", len(txt_bytes)) + txt_bytes, 4)
+        self.assertTrue(arch.process_wire_sync(online_topic, w_txt))
+
+        # 4. 2x resilient PIN deduplicates cleanly
+        pin_lbl = b"Base Camp"
+        pin_pl = struct.pack(">iihB", int(39.53 * 1e7), int(-119.81 * 1e7), 1400, len(pin_lbl)) + pin_lbl
+        w_pin1 = yodel_base.seal_packet(online.passphrase, yodel_base.TYPE_LOCATION_PIN, 101, 0x1234, 0, pin_pl, 5)
+        w_pin2 = yodel_base.seal_packet(online.passphrase, yodel_base.TYPE_LOCATION_PIN, 101, 0x1234, 0, pin_pl, 6)
+        self.assertTrue(arch.process_wire_sync(online_topic, w_pin1))
+        self.assertFalse(arch.process_wire_sync(online_topic, w_pin2))
+
+        # 5. Off-grid blind-relay topic is NEVER archived
+        w_blind = yodel_base.seal_packet(offgrid.passphrase, yodel_base.TYPE_CLIP_TRANSCRIPT, 101, 0x9999, 7, struct.pack(">B", 5) + b"blind", 7)
+        self.assertFalse(arch.process_wire_sync(offgrid_topic, w_blind))
+
+        recs = list(CrewMessageRecord.objects.filter(crew=online).order_by("clip_id"))
+        self.assertEqual(len(recs), 3)
+        voice_rec = CrewMessageRecord.objects.get(crew=online, clip_id=42)
+        self.assertEqual(voice_rec.kind, CrewMessageRecord.KIND_VOICE)
+        self.assertEqual(voice_rec.sender_callsign, "LEEWARD")
+        self.assertEqual(voice_rec.duration_ms, 1500)
+        self.assertEqual(voice_rec.transcript, "Testing live persistence on main")
+
+        text_rec = CrewMessageRecord.objects.get(crew=online, clip_id=43)
+        self.assertEqual(text_rec.kind, CrewMessageRecord.KIND_TEXT)
+        self.assertEqual(text_rec.transcript, "Meet at staging in 5")
+
+        pin_rec = CrewMessageRecord.objects.get(crew=online, kind=CrewMessageRecord.KIND_PIN)
+        self.assertEqual(pin_rec.pin_label, "Base Camp")
+        self.assertAlmostEqual(pin_rec.lat, 39.53, places=2)
+        self.assertEqual(CrewMessageRecord.objects.filter(crew=offgrid).count(), 0)
