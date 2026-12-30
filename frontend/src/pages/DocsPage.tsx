@@ -577,7 +577,7 @@ pio run -e t1000e -e t1000e_relay
             <p className="text-sm leading-relaxed text-[var(--yodel-text-secondary)]">
               Run an independent Django 5 <strong>Yodel Base Server</strong> (optionally paired with
               a USB T1000-E <strong>RF-IP Gateway</strong>) to give crews 0–2 peered IP servers,
-              Discord-style <strong>LIVE / IDLE / OFFLINE</strong> participation, and sovereign
+              3-state <strong>LIVE / IDLE / OFFLINE</strong> participation, and sovereign
               per-server auth (<code className={CODE_CLS}>OPEN_KEYPAIR</code>, air-gapped{' '}
               <code className={CODE_CLS}>LOCAL_ACCOUNTS</code> with 1-time{' '}
               <code className={CODE_CLS}>yodel://enroll/v2</code> phone QR, or{' '}

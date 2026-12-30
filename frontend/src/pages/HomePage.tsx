@@ -41,7 +41,7 @@ const PILLARS = [
   {
     badge: '3-STATE PRESENCE',
     accent: 'text-[var(--yodel-repaired)] border-[var(--yodel-repaired)]/40 bg-[var(--yodel-repaired)]/10',
-    title: 'Discord-Style LIVE / IDLE / OFFLINE',
+    title: 'LIVE / IDLE / OFFLINE Presence',
     body: 'Stay LIVE for instant autoplay and wake words, switch to IDLE (Spectate) to read captions and get alerts without autoplay, or go OFFLINE to drop the crew socket cleanly.',
   },
 ];
@@ -75,7 +75,7 @@ const USE_CASES = [
     borderAccent: 'border-[var(--yodel-repaired)]/40 hover:border-[var(--yodel-repaired)]',
     iconColor: 'var(--yodel-repaired)',
     title: 'Fleet Management & Dispatch',
-    body: 'Discord-style Online Crews for taxi, delivery, courier, and commercial fleets. Manage verified user profiles, per-channel membership, revocable invites, short-lived broadcast TX grants, 1:1 DMs, and live dispatch console audio.',
+    body: 'Cloud-based online crews for taxi, delivery, courier, and commercial fleets. Manage verified user profiles, per-channel membership, revocable invites, short-lived broadcast TX grants, 1:1 DMs, and live dispatch console audio.',
     tags: ['Online Crew RBAC', 'TxGrant Leases', '1:1 DMs & Console'],
     icon: (
       <svg viewBox="0 0 24 24" fill="none" className="h-5 w-5" aria-hidden="true">
@@ -129,7 +129,7 @@ export function HomePage({ daylight }: { daylight: boolean }) {
             <p className="text-base leading-relaxed text-[var(--yodel-text-secondary)] md:text-lg">
               <strong className="text-[var(--yodel-text)]">Yodel</strong> unifies pocket{' '}
               <strong className="text-[var(--yodel-text)]">915 MHz LoRa voice mesh</strong> with
-              Discord-style online crews, server RBAC, and automatic detached netsplit sync — so
+              cloud-based online crews, server RBAC, and automatic detached netsplit sync — so
               riders, commercial fleets, and remote field teams stay connected whether they have
               five bars or zero.
             </p>
