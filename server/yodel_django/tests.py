@@ -913,3 +913,60 @@ class AuthV2ServerModesTests(TestCase):
         srv = client.get("/api/server").json()
         self.assertEqual(ob["authMode"], "LOCAL_ACCOUNTS")
         self.assertEqual(srv["authMode"], "LOCAL_ACCOUNTS")
+
+    def test_beacon_flag_idle_roundtrip_with_and_without_gps(self):
+        import yodel_base
+
+        sent_payloads = []
+
+        class _FakeWs:
+            closed = False
+
+            async def send_json(self, obj):
+                sent_payloads.append(obj)
+
+            async def send_bytes(self, data):
+                pass
+
+        sess_idle = yodel_base.ConsoleSession(ws=_FakeWs(), callsign="AUDREY", participation_mode="IDLE")
+        sess_idle.topic = yodel_base.compute_crew_topic_hex(sess_idle.passphrase)
+        sess_rx = yodel_base.ConsoleSession(ws=_FakeWs(), callsign="LEE")
+        sess_rx.topic = sess_idle.topic
+
+        # Encode IDLE beacon without GPS & with GPS, verify FLAG_IDLE decodes cleanly on receiver
+        async def _run():
+            # 1) IDLE without GPS
+            raw_name = sess_idle.callsign.encode("utf-8")
+            pl_no_gps = struct.pack(">BB", 95, len(raw_name)) + raw_name + struct.pack(">B", yodel_base.BEACON_FLAG_IDLE)
+            wire1 = yodel_base.seal_packet(sess_idle.passphrase, yodel_base.TYPE_BEACON, 101, 0xA001, 0, pl_no_gps, 1)
+            await yodel_base.deliver_wire_to_console(sess_rx, wire1)
+
+            # 2) IDLE with GPS
+            pl_gps = (
+                struct.pack(">BB", 92, len(raw_name))
+                + raw_name
+                + struct.pack(">Biih", yodel_base.BEACON_FLAG_GPS | yodel_base.BEACON_FLAG_IDLE, 378270000, -1224995000, 140)
+            )
+            wire2 = yodel_base.seal_packet(sess_idle.passphrase, yodel_base.TYPE_BEACON, 101, 0xA001, 0, pl_gps, 2)
+            await yodel_base.deliver_wire_to_console(sess_rx, wire2)
+
+            # 3) LIVE with GPS (FLAG_IDLE clear)
+            pl_live = (
+                struct.pack(">BB", 91, len(raw_name))
+                + raw_name
+                + struct.pack(">Biih", yodel_base.BEACON_FLAG_GPS, 378270000, -1224995000, 140)
+            )
+            wire3 = yodel_base.seal_packet(sess_idle.passphrase, yodel_base.TYPE_BEACON, 101, 0xA001, 0, pl_live, 3)
+            await yodel_base.deliver_wire_to_console(sess_rx, wire3)
+
+        asyncio.run(_run())
+        self.assertEqual(len(sent_payloads), 3)
+        self.assertTrue(sent_payloads[0]["isIdle"])
+        self.assertEqual(sent_payloads[0]["presenceMode"], "IDLE")
+        self.assertIsNone(sent_payloads[0]["lat"])
+
+        self.assertTrue(sent_payloads[1]["isIdle"])
+        self.assertAlmostEqual(sent_payloads[1]["lat"], 37.8270, places=4)
+
+        self.assertFalse(sent_payloads[2]["isIdle"])
+        self.assertEqual(sent_payloads[2]["presenceMode"], "LIVE")

@@ -429,6 +429,69 @@
     }
     .lightbox.open { display: flex; }
     .lightbox img { max-width: 92vw; max-height: 88vh; border-radius: 14px; border: 2px solid var(--border); }
+
+    /* 3-State Crew Participation Segmented Control (LIVE | IDLE | OFFLINE) */
+    .presence-seg {
+      display: inline-flex;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 2px;
+      gap: 2px;
+    }
+    .presence-opt {
+      cursor: pointer;
+      border: none;
+      border-radius: 999px;
+      background: transparent;
+      color: var(--muted);
+      font-family: ui-monospace, monospace;
+      font-size: 10px;
+      font-weight: 900;
+      padding: 5px 10px;
+      letter-spacing: 0.04em;
+    }
+    .presence-opt.active-live { background: rgba(52, 211, 153, 0.22); color: #34d399; }
+    .presence-opt.active-idle { background: rgba(251, 191, 36, 0.2); color: #fbbf24; }
+    .presence-opt.active-off { background: rgba(148, 163, 184, 0.22); color: var(--text); }
+    .peer.idle { opacity: 0.62; border-style: dashed; }
+    .peer-idle-tag {
+      font-family: ui-monospace, monospace;
+      font-size: 9px;
+      font-weight: 900;
+      padding: 1px 5px;
+      border-radius: 6px;
+      background: rgba(148, 163, 184, 0.18);
+      color: var(--muted);
+      letter-spacing: 0.05em;
+    }
+    .offline-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      background: var(--surface);
+      border: 1px dashed var(--border);
+      border-radius: 14px;
+      padding: 12px 16px;
+      margin-bottom: 14px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .offline-banner.show { display: flex; }
+    .setup-grid { display: grid; gap: 10px; text-align: left; }
+    .check-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: ui-monospace, monospace;
+      font-size: 11px;
+      padding: 7px 10px;
+      border-radius: 9px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+    }
   </style>
 </head>
 <body>
@@ -452,7 +515,12 @@
       <div class="top-controls">
         <div id="statusPill" class="pill"><span class="dot"></span><span>CONNECTING…</span></div>
         <div id="sttPill" class="pill stt">STT: LOADING…</div>
-        <button id="pauseBtn" class="icon-btn ok" title="Pause server autoplay (messages still log to feed)">▶ LIVE</button>
+        <div id="presenceSeg" class="presence-seg" role="group" aria-label="Crew Participation Mode">
+          <button type="button" class="presence-opt active-live" data-presence="LIVE" title="Live voice: auto-play ON, active in roster">● LIVE</button>
+          <button type="button" class="presence-opt" data-presence="IDLE" title="Idle spectate: auto-play OFF, greyed out in roster, read & replay feed">○ IDLE</button>
+          <button type="button" class="presence-opt" data-presence="DISCONNECTED" title="Disconnect WebSocket and leave online roster">⭘ OFFLINE</button>
+        </div>
+        <button id="setupBtn" class="icon-btn" title="Server readiness, phone onboarding & enrollment QR">🚀 SETUP</button>
         <button id="qrBtn" class="icon-btn" title="Show scannable Crew QR with server name & key">📱 CREW QR</button>
         <button id="cuesBtn" class="icon-btn ok" title="Toggle radio start/stop audio cues">🔔 CUES</button>
         <button id="themeBtn" class="icon-btn" title="Toggle Dark / Daylight mode">☀ DAYLIGHT</button>
@@ -461,6 +529,14 @@
         <a id="logoutLink" href="/logout/" class="icon-btn" style="display:none;text-decoration:none">LOGOUT</a>
       </div>
     </header>
+
+    <div id="offlineBanner" class="offline-banner">
+      <div><strong>Disconnected from crew.</strong> WebSocket closed — you are hidden from the online roster and not receiving traffic.</div>
+      <div style="display:flex;gap:8px">
+        <button type="button" class="icon-btn" onclick="setParticipationMode('IDLE')">JOIN IDLE (SPECTATE)</button>
+        <button type="button" class="icon-btn ok" onclick="setParticipationMode('LIVE')">JOIN LIVE VOICE</button>
+      </div>
+    </div>
 
     <div class="workspace">
       <!-- LEFT COLUMN: Radio Console -->
@@ -588,6 +664,35 @@
       <div id="qrServerMeta" style="font-family:ui-monospace,monospace;font-size:12px;color:var(--beacon);font-weight:800;margin-bottom:12px"></div>
       <div id="qrCanvasWrap" style="display:inline-block;padding:12px;background:#fff;border-radius:14px"></div>
       <div id="qrUriText" style="margin-top:10px;font-family:ui-monospace,monospace;font-size:10px;color:var(--muted);word-break:break-all;background:var(--bg);padding:8px;border-radius:8px;border:1px solid var(--border)"></div>
+    </div>
+  </div>
+
+  <div id="setupModal" class="lightbox" onclick="if(event.target===this)closeSetupModal()">
+    <div class="card" style="max-width:500px;width:94vw">
+      <div class="sec-label">
+        <span>YODEL BASE · CONSOLE & SERVER SETUP</span>
+        <span style="cursor:pointer" onclick="closeSetupModal()">✕</span>
+      </div>
+      <div class="setup-grid">
+        <div style="font-size:12px;color:var(--muted);line-height:1.5">
+          Check your server readiness, pick how you join this crew (<strong>Live</strong> vs <strong>Idle Spectate</strong>), or share a QR code to onboard phones in seconds.
+        </div>
+        <div id="setupChecklist" class="setup-grid" style="gap:6px">
+          <div class="check-row"><span>Loading server readiness…</span><span>…</span></div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px">
+          <button type="button" class="icon-btn ok" style="padding:10px;justify-content:center" onclick="closeSetupModal();document.getElementById('qrBtn').click()">📱 SHOW CREW QR</button>
+          <button type="button" id="mintEnrollBtn" class="icon-btn" style="padding:10px;justify-content:center" onclick="mintPhoneEnrollmentQr()">🔑 ENROLL PHONE QR</button>
+        </div>
+        <div id="enrollQrBox" style="display:none;text-align:center;padding:12px;background:var(--bg);border:1px solid var(--border);border-radius:12px">
+          <div id="enrollQrTitle" style="font-family:ui-monospace,monospace;font-size:11px;color:var(--beacon);font-weight:800;margin-bottom:8px"></div>
+          <div id="enrollQrSvg" style="display:inline-block;padding:10px;background:#fff;border-radius:12px"></div>
+          <div id="enrollQrUri" style="margin-top:8px;font-family:ui-monospace,monospace;font-size:10px;color:var(--muted);word-break:break-all"></div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px">
+          <button type="button" class="primary-btn" style="width:auto;padding:9px 18px" onclick="closeSetupModal()">DONE</button>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -748,13 +853,121 @@ themeBtn.onclick = () => {
 };
 
 // --- Play/Pause & Cues toggles ---
-const pauseBtn = document.getElementById('pauseBtn');
-pauseBtn.onclick = () => {
-  isMuted = !isMuted;
-  pauseBtn.textContent = isMuted ? '⏸ PAUSED' : '▶ LIVE';
-  pauseBtn.classList.toggle('active', isMuted);
-  pauseBtn.classList.toggle('ok', !isMuted);
+// --- 3-State Crew Participation (LIVE | IDLE | DISCONNECTED) ---
+let participationMode = localStorage.getItem('yodel_participation_mode') || 'LIVE';
+if (!['LIVE', 'IDLE', 'DISCONNECTED'].includes(participationMode)) participationMode = 'LIVE';
+let intentionalDisconnect = participationMode === 'DISCONNECTED';
+let reconnectTimer = null;
+isMuted = participationMode !== 'LIVE';
+
+function syncPresenceUi() {
+  document.querySelectorAll('#presenceSeg .presence-opt').forEach(btn => {
+    const m = btn.dataset.presence;
+    btn.classList.remove('active-live', 'active-idle', 'active-off');
+    if (m === participationMode) {
+      btn.classList.add(m === 'LIVE' ? 'active-live' : m === 'IDLE' ? 'active-idle' : 'active-off');
+    }
+  });
+  const offBanner = document.getElementById('offlineBanner');
+  if (offBanner) offBanner.classList.toggle('show', participationMode === 'DISCONNECTED');
+  if (participationMode === 'DISCONNECTED') {
+    statusPill.innerHTML = '<span class="dot"></span><span>OFFLINE · DISCONNECTED</span>';
+    statusPill.className = 'pill';
+  }
+}
+
+window.setParticipationMode = function setParticipationMode(nextMode) {
+  participationMode = nextMode;
+  localStorage.setItem('yodel_participation_mode', nextMode);
+  isMuted = nextMode !== 'LIVE';
+  intentionalDisconnect = nextMode === 'DISCONNECTED';
+  syncPresenceUi();
+  if (nextMode === 'DISCONNECTED') {
+    if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+    if (ws) { try { ws.close(1000, 'user_disconnected'); } catch (_) {} ws = null; }
+    peers.clear();
+    renderRoster();
+    return;
+  }
+  if (!ws || ws.readyState > 1) {
+    connectWs();
+  } else if (ws.readyState === 1) {
+    ws.send(JSON.stringify({ action: 'set_presence', mode: nextMode, ...(myCoords || {}) }));
+  }
 };
+
+document.querySelectorAll('#presenceSeg .presence-opt').forEach(btn => {
+  btn.onclick = () => window.setParticipationMode(btn.dataset.presence);
+});
+syncPresenceUi();
+
+// --- Console Onboarding & Admin Enrollment Drawer ---
+window.closeSetupModal = function closeSetupModal() {
+  document.getElementById('setupModal').classList.remove('open');
+  try { localStorage.setItem('yodel_console_onboarded', '1'); } catch (_) {}
+};
+
+async function openSetupModal() {
+  const modal = document.getElementById('setupModal');
+  const list = document.getElementById('setupChecklist');
+  modal.classList.add('open');
+  try {
+    const r = await fetch('/api/onboarding');
+    const d = await r.json();
+    const c = d.checklist || {};
+    const rows = [
+      ['Auth v2 Mode', d.authMode || 'OPEN_KEYPAIR', 'var(--cyan)'],
+      ['Server Owner', d.serverOwner ? `@${d.serverOwner}` : 'Unassigned', c.ownerConfigured ? '#34d399' : '#fbbf24'],
+      ['Libopus Audio Codec', c.opusReady ? 'READY ✓' : 'UNAVAILABLE', c.opusReady ? '#34d399' : '#f87171'],
+      ['Offline Whisper STT', c.sttStatus || 'loading', c.sttReady ? '#34d399' : '#fbbf24'],
+      ['USB T1000-E RF Gateway', c.rfGatewayConnected ? 'CONNECTED ✓' : (c.rfGatewayEnabled ? 'WAITING…' : 'IP-ONLY'), c.rfGatewayConnected ? '#34d399' : 'var(--muted)'],
+      ['Mobile WebSocket URL', d.wsUrl || `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws`, 'var(--text)'],
+    ];
+    list.innerHTML = rows.map(([k, v, col]) =>
+      `<div class="check-row"><span>${k}</span><strong style="color:${col}">${v}</strong></div>`
+    ).join('');
+  } catch (_) {
+    list.innerHTML = '<div class="check-row"><span>Could not load /api/onboarding</span><span>Retry</span></div>';
+  }
+}
+
+window.mintPhoneEnrollmentQr = async function mintPhoneEnrollmentQr() {
+  const box = document.getElementById('enrollQrBox');
+  const title = document.getElementById('enrollQrTitle');
+  const svgWrap = document.getElementById('enrollQrSvg');
+  const uriEl = document.getElementById('enrollQrUri');
+  const targetUser = prompt('Local username to enroll (leave blank for your own account):', '');
+  if (targetUser === null) return;
+  try {
+    const csrf = (document.cookie.match(/csrftoken=([^;]+)/) || [])[1] || '';
+    const r = await fetch('/api/auth/enroll/create', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
+      body: JSON.stringify({ username: targetUser.trim() }),
+    });
+    const d = await r.json();
+    box.style.display = 'block';
+    if (!r.ok || !d.enrollUri) {
+      title.textContent = d.error || 'Owner/staff permission required to mint enrollment tokens';
+      svgWrap.innerHTML = '';
+      uriEl.textContent = '';
+      return;
+    }
+    title.textContent = `1-TIME ENROLLMENT QR · @${d.username} (${d.authMode}, ${d.expiresInMinutes}m)`;
+    uriEl.textContent = d.enrollUri;
+    if (typeof qrcode === 'function') {
+      const qr = qrcode(0, 'M');
+      qr.addData(d.enrollUri);
+      qr.make();
+      svgWrap.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 0 });
+    }
+  } catch (e) {
+    box.style.display = 'block';
+    title.textContent = 'Error minting enrollment token';
+  }
+};
+
+document.getElementById('setupBtn').onclick = openSetupModal;
 const cuesBtn = document.getElementById('cuesBtn');
 cuesBtn.onclick = () => {
   cuesEnabled = !cuesEnabled;
@@ -1083,19 +1296,26 @@ function renderRoster() {
       }
     }
   }
-  rosterCount.textContent = `${peers.size} ONLINE`;
+  const peerEntries = Array.from(peers.entries()).sort((a, b) => Number(Boolean(a[1].isIdle)) - Number(Boolean(b[1].isIdle)));
+  const liveCount = peerEntries.filter(([, p]) => !p.isIdle).length;
+  const idleCount = peerEntries.length - liveCount;
+  rosterCount.textContent = idleCount > 0
+    ? `${peers.size} ONLINE (${liveCount} LIVE · ${idleCount} IDLE)`
+    : `${peers.size} ONLINE`;
   if (peers.size === 0) {
-    rosterEl.innerHTML = '<span style="font-family:ui-monospace,monospace;font-size:11px;color:var(--muted)">Waiting for crew beacons…</span>';
+    rosterEl.innerHTML = participationMode === 'DISCONNECTED'
+      ? '<span style="font-family:ui-monospace,monospace;font-size:11px;color:var(--muted)">Disconnected — join Idle or Live to see active crew.</span>'
+      : '<span style="font-family:ui-monospace,monospace;font-size:11px;color:var(--muted)">Waiting for crew beacons…</span>';
     return;
   }
   rosterEl.innerHTML = '';
-  for (const [sid, p] of peers.entries()) {
+  for (const [sid, p] of peerEntries) {
     const age = Math.max(0, Math.round((now - p.lastSeen) / 1000));
     const el = document.createElement('div');
-    el.className = 'peer';
-    const color = riderColor(sid);
+    el.className = 'peer' + (p.isIdle ? ' idle' : '');
+    const color = p.isIdle ? '#94a3b8' : riderColor(sid);
     const gps = p.lat != null ? `${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}` : 'no GPS';
-    el.innerHTML = `<span class="peer-dot" style="background:${color};box-shadow:0 0 8px ${color}"></span><strong></strong><span class="peer-meta"></span>`;
+    el.innerHTML = `<span class="peer-dot" style="background:${color};${p.isIdle ? '' : `box-shadow:0 0 8px ${color}`}"></span><strong></strong>${p.isIdle ? '<span class="peer-idle-tag">IDLE</span>' : ''}<span class="peer-meta"></span>`;
     el.querySelector('strong').textContent = p.callsign;
     el.querySelector('.peer-meta').textContent = `${p.batteryPct}% · ${gps} · ${age}s`;
     el.onclick = () => {
@@ -1263,22 +1483,34 @@ function updateSttPill(status) {
 }
 
 function connectWs() {
+  if (intentionalDisconnect || participationMode === 'DISCONNECTED') {
+    syncPresenceUi();
+    return;
+  }
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  ws = new WebSocket(`${proto}//${location.host}/console-ws`);
+  const pairedTok = localStorage.getItem('yodel_paired_token') || '';
+  const qsTok = pairedTok ? `?token=${encodeURIComponent(pairedTok)}` : '';
+  ws = new WebSocket(`${proto}//${location.host}/console-ws${qsTok}`);
   ws.binaryType = 'arraybuffer';
   ws.onopen = () => {
-    statusPill.innerHTML = '<span class="dot"></span><span>CONNECTED · E2E</span>';
-    statusPill.className = 'pill ok';
+    statusPill.innerHTML = participationMode === 'IDLE'
+      ? '<span class="dot"></span><span>IDLE · SPECTATING</span>'
+      : '<span class="dot"></span><span>LIVE · E2E</span>';
+    statusPill.className = participationMode === 'IDLE' ? 'pill' : 'pill ok';
     applyConfig();
   };
   ws.onclose = (ev) => {
+    if (intentionalDisconnect || participationMode === 'DISCONNECTED') {
+      syncPresenceUi();
+      return;
+    }
     if (ev.code === 4401) {
       window.location.href = '/login/?next=/';
       return;
     }
     statusPill.innerHTML = '<span class="dot"></span><span>RECONNECTING…</span>';
     statusPill.className = 'pill';
-    setTimeout(connectWs, 1500);
+    reconnectTimer = setTimeout(connectWs, 1500);
   };
   ws.onmessage = (ev) => {
     if (ev.data instanceof ArrayBuffer) {
@@ -1314,9 +1546,15 @@ function connectWs() {
         callsign: msg.callsign,
         lat: msg.lat, lon: msg.lon, altM: msg.altM,
         batteryPct: msg.batteryPct,
+        isIdle: Boolean(msg.isIdle),
         lastSeen: Date.now(),
       });
       renderRoster();
+    } else if (msg.kind === 'presence_ack') {
+      statusPill.innerHTML = msg.mode === 'IDLE'
+        ? '<span class="dot"></span><span>IDLE · SPECTATING</span>'
+        : '<span class="dot"></span><span>LIVE · E2E</span>';
+      statusPill.className = msg.mode === 'IDLE' ? 'pill' : 'pill ok';
     } else if (msg.kind === 'clip_frame') {
       lastRxSenderId = msg.senderId;
       speakerBanner.className = 'speaker-banner rx';
@@ -1413,6 +1651,7 @@ function applyConfig() {
     callsign: cs,
     passphrase: pw,
     roomId: activeRoomId,
+    participationMode: participationMode === 'IDLE' ? 'IDLE' : 'LIVE',
     ...(myCoords || {}),
   }));
 }

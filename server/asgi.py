@@ -355,6 +355,8 @@ async def _handle_console_ws(scope, receive, send):
                         sess.sender_id = req_sid
                     sess.passphrase = str(data.get("passphrase", "open-mesh") or "open-mesh")
                     sess.callsign = str(data.get("callsign", sess.callsign) or "BASE-DESK")[:16]
+                    req_mode = str(data.get("participationMode", sess.participation_mode) or "LIVE").upper()
+                    sess.participation_mode = "IDLE" if req_mode == "IDLE" else "LIVE"
                     try:
                         sess.room_id = max(1, min(65535, int(data.get("roomId", 101))))
                     except (TypeError, ValueError):
@@ -454,6 +456,11 @@ async def _handle_console_ws(scope, receive, send):
                             sess.nonce_counter += 1
                             wire = yodel_base.seal_packet(sess.passphrase, yodel_base.TYPE_MEDIA_END, sess.room_id, sess.sender_id, clip_id, end_pl, sess.nonce_counter)
                             await yodel_base.BROKER.broadcast_wire(sess.topic, wire, exclude_console=sess)
+                elif act == "set_presence":
+                    req_mode = str(data.get("mode", "LIVE") or "LIVE").upper()
+                    sess.participation_mode = "IDLE" if req_mode == "IDLE" else "LIVE"
+                    await yodel_base.send_console_beacon(sess, data.get("lat"), data.get("lon"), data.get("altM"))
+                    await adapter.send_json({"kind": "presence_ack", "mode": sess.participation_mode})
                 elif act == "beacon":
                     await yodel_base.send_console_beacon(sess, data.get("lat"), data.get("lon"), data.get("altM"))
             elif ev.get("bytes") and ev["bytes"].startswith(b"PCM0"):

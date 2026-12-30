@@ -48,6 +48,9 @@ TYPE_MEDIA_END = 8
 TYPE_SYNC_INVENTORY = 9
 TYPE_SYNC_REQUEST = 10
 
+BEACON_FLAG_GPS = 0x01
+BEACON_FLAG_IDLE = 0x02
+
 CODEC_OPUS_8K = 2
 OPUS_SAMPLE_RATE = 48_000
 OPUS_CHANNELS = 1
@@ -365,6 +368,7 @@ class ConsoleSession:
     topic: str = ""
     callsign: str = "BASE-DESK"
     room_id: int = 101
+    participation_mode: str = "LIVE"
     sender_id: int = field(default_factory=lambda: secrets.randbelow(0xFFFD) + 1)
     clip_counter: int = field(default_factory=lambda: secrets.randbelow(0x7000) + 100)
     nonce_counter: int = field(default_factory=lambda: secrets.randbelow(900_000) + 1000)
@@ -501,7 +505,9 @@ async def deliver_wire_to_console(sess: ConsoleSession, wire: bytes) -> None:
         sess.peers[sid] = name
         lat = lon = alt = None
         rest = pt[2 + nlen :]
-        if len(rest) >= 11 and (rest[0] & 0x01):
+        flags = rest[0] if rest else 0
+        is_idle = bool(flags & BEACON_FLAG_IDLE)
+        if len(rest) >= 11 and (flags & BEACON_FLAG_GPS):
             lat_e7, lon_e7, alt_m = struct.unpack(">iih", rest[1:11])
             lat, lon, alt = lat_e7 / 1e7, lon_e7 / 1e7, alt_m
         await sess.ws.send_json({
@@ -509,6 +515,8 @@ async def deliver_wire_to_console(sess: ConsoleSession, wire: bytes) -> None:
             "senderId": sid,
             "callsign": name,
             "batteryPct": batt,
+            "isIdle": is_idle,
+            "presenceMode": "IDLE" if is_idle else "LIVE",
             "lat": lat,
             "lon": lon,
             "altM": alt,
@@ -906,8 +914,17 @@ async def handle_console_ws(request: web.Request) -> web.WebSocketResponse:
 async def send_console_beacon(sess: ConsoleSession, lat=None, lon=None, alt_m=None) -> None:
     raw_name = sess.callsign.encode("utf-8")[:16]
     pl = struct.pack(">BB", 100, len(raw_name)) + raw_name
+    idle_bit = BEACON_FLAG_IDLE if sess.participation_mode == "IDLE" else 0x00
     if lat is not None and lon is not None:
-        pl += struct.pack(">Biih", 0x01, int(round(float(lat) * 1e7)), int(round(float(lon) * 1e7)), int(alt_m or 0))
+        pl += struct.pack(
+            ">Biih",
+            BEACON_FLAG_GPS | idle_bit,
+            int(round(float(lat) * 1e7)),
+            int(round(float(lon) * 1e7)),
+            int(alt_m or 0),
+        )
+    elif idle_bit:
+        pl += struct.pack(">B", idle_bit)
     sess.nonce_counter += 1
     wire = seal_packet(sess.passphrase, TYPE_BEACON, sess.room_id, sess.sender_id, 0, pl, sess.nonce_counter)
     await BROKER.broadcast_wire(sess.topic, wire, exclude_console=sess)
