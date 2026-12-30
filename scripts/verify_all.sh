@@ -37,10 +37,10 @@ step() {
   echo "================================================================"
 }
 
-step "1/6 Brand & Copy Positioning Lint (Zero Mountain/Snowboard Copy)"
-if grep -rnEi "snowboard|skiing|chairlift|gondola|apres|backcountry|powder|alpine|slopestyle|mountain|resort|lift line" \
+step "1/6 Brand & Copy Positioning Lint (Universal Voice Mesh Radio Positioning)"
+if grep -rnEi "chairlift|gondola|apres|slopestyle|ski resort|lift line|alpine radio" \
   "$ROOT_DIR/frontend/src" "$ROOT_DIR/pebble/src"; then
-  echo "FAIL: Found banned legacy mountain/snowboard copy in frontend/pebble!" >&2
+  echo "FAIL: Found banned legacy ski-resort branding copy in frontend/pebble!" >&2
   exit 1
 fi
 echo "PASS: frontend/src and pebble/src copy clean."

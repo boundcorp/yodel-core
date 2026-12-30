@@ -46,29 +46,94 @@ const PILLARS = [
   },
 ];
 
+const USE_CASES = [
+  {
+    badge: 'SQUAD CHAT · OFF-GRID RF',
+    accent: 'text-[var(--yodel-beacon)] border-[var(--yodel-beacon)]/40 bg-[var(--yodel-beacon)]/10',
+    borderAccent: 'border-[var(--yodel-beacon)]/40 hover:border-[var(--yodel-beacon)]',
+    iconColor: 'var(--yodel-beacon)',
+    title: 'Snowboard & Moto Squads',
+    body: 'Zero-signup off-grid crews for riders on trails, tracks, and slopes. Scan a QR code with your buddies, keep music streaming in stereo A2DP, and talk hands-free with pocket PTT or neural wake words — even at speed in heavy wind.',
+    tags: ['Off-Grid QR Crews', '-27.7 dB Wind Cut', 'Auto-ARQ Repair'],
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" className="h-5 w-5" aria-hidden="true">
+        <path
+          d="M4.5 14.5a7.5 7.5 0 0 1 15 0v2a2 2 0 0 1-2 2h-1.5v-5H19M5 13.5h3v5H6.5a2 2 0 0 1-2-2v-2Z"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <path d="M8.5 7.5c1-1.3 2.2-2 3.5-2s2.5.7 3.5 2" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+        <path d="M12 18.5v2.5m-2.5 0h5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+      </svg>
+    ),
+  },
+  {
+    badge: 'FLEET & DISPATCH · SERVER RBAC',
+    accent: 'text-[var(--yodel-repaired)] border-[var(--yodel-repaired)]/40 bg-[var(--yodel-repaired)]/10',
+    borderAccent: 'border-[var(--yodel-repaired)]/40 hover:border-[var(--yodel-repaired)]',
+    iconColor: 'var(--yodel-repaired)',
+    title: 'Fleet Management & Dispatch',
+    body: 'Discord-style Online Crews for taxi, delivery, courier, and commercial fleets. Manage verified user profiles, per-channel membership, revocable invites, short-lived broadcast TX grants, 1:1 DMs, and live dispatch console audio.',
+    tags: ['Online Crew RBAC', 'TxGrant Leases', '1:1 DMs & Console'],
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" className="h-5 w-5" aria-hidden="true">
+        <rect x="3" y="4" width="7" height="6" rx="1.5" stroke="currentColor" strokeWidth="1.8" />
+        <rect x="14" y="4" width="7" height="6" rx="1.5" stroke="currentColor" strokeWidth="1.8" />
+        <rect x="8.5" y="14" width="7" height="6" rx="1.5" stroke="currentColor" strokeWidth="1.8" />
+        <path d="M6.5 10v2.5h11V10M12 12.5V14" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+      </svg>
+    ),
+  },
+  {
+    badge: 'REMOTE FIELD OPS · AIR-GAPPED',
+    accent: 'text-[var(--yodel-live)] border-[var(--yodel-live)]/40 bg-[var(--yodel-live)]/10',
+    borderAccent: 'border-[var(--yodel-live)]/40 hover:border-[var(--yodel-live)]',
+    iconColor: 'var(--yodel-live)',
+    title: 'Field & Public-Land Operations',
+    body: 'Sovereign comms for remote field teams — forestry, rangers, wildland crews, utility lineworkers, and patrol units. Run an air-gapped base server with one-time QR enrollment, Blind RF Repeaters, encrypted GPS rally pins, and Detached Netsplit Sync.',
+    tags: ['Air-Gapped Base', 'Detached Netsplit Sync', 'Encrypted GPS Pins'],
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" className="h-5 w-5" aria-hidden="true">
+        <path d="M12 3v18M8.5 21h7" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+        <path d="M8.2 7.2a5.4 5.4 0 0 0 0 7.6M15.8 7.2a5.4 5.4 0 0 1 0 7.6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+        <path d="M5.4 4.4a9.4 9.4 0 0 0 0 13.2M18.6 4.4a9.4 9.4 0 0 1 0 13.2" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+      </svg>
+    ),
+  },
+];
+
 export function HomePage({ daylight }: { daylight: boolean }) {
   return (
     <div className="space-y-16">
-      {/* Hero */}
-      <section className="rounded-3xl border border-[var(--yodel-border)] bg-[var(--yodel-surface)] p-8 md:p-12">
-        <div className="flex flex-col gap-8 md:flex-row md:items-center md:justify-between">
-          <div className="max-w-2xl space-y-5">
+      {/* Splash Hero: 3 Clear Use Cases */}
+      <section className="relative overflow-hidden rounded-3xl border border-[var(--yodel-border)] bg-[var(--yodel-surface)] p-7 md:p-12">
+        <div
+          className="pointer-events-none absolute -top-28 right-0 h-72 w-72 rounded-full opacity-20 blur-3xl"
+          style={{ background: 'radial-gradient(circle, var(--yodel-beacon), transparent 70%)' }}
+        />
+        <div
+          className="pointer-events-none absolute -bottom-28 left-0 h-72 w-72 rounded-full opacity-15 blur-3xl"
+          style={{ background: 'radial-gradient(circle, var(--yodel-repaired), transparent 70%)' }}
+        />
+
+        <div className="relative space-y-8">
+          <div className="max-w-3xl space-y-5">
             <div className="inline-flex items-center gap-2 rounded-full border border-[var(--yodel-beacon)]/40 bg-[var(--yodel-beacon)]/10 px-3 py-1 text-xs font-extrabold tracking-widest text-[var(--yodel-beacon)] uppercase">
-              Open-Source Voice Mesh Radio · Protocol v2/v3
+              Open-Source Voice Mesh Radio · Off-Grid RF + Cloud &amp; Self-Hosted Servers
             </div>
-            <h1 className="text-4xl font-black tracking-tight md:text-5xl">
-              Realtime voice mesh, async fallback.
+            <h1 className="text-4xl font-black tracking-tight md:text-6xl md:leading-[1.05]">
+              Talk anywhere. Off-grid, on-road, or in the field.
             </h1>
             <p className="text-base leading-relaxed text-[var(--yodel-text-secondary)] md:text-lg">
-              <strong className="text-[var(--yodel-text)]">Yodel is built for teams.</strong> Pair
-              your phone and Bluetooth headset with a pocket-sized{' '}
-              <strong className="text-[var(--yodel-text)]">915 MHz LoRa radio</strong> — stream true
-              Opus voice live across <code className={CODE_CLS}>#MAIN</code> and{' '}
-              <code className={CODE_CLS}>#SQUAD</code>, auto-repair dropped frames into verified
-              async clips, plot encrypted team GPS &amp; rally pins offline, and sync your whole
-              team with a single QR scan.
+              <strong className="text-[var(--yodel-text)]">Yodel</strong> unifies pocket{' '}
+              <strong className="text-[var(--yodel-text)]">915 MHz LoRa voice mesh</strong> with
+              Discord-style online crews, server RBAC, and automatic detached netsplit sync — so
+              riders, commercial fleets, and remote field teams stay connected whether they have
+              five bars or zero.
             </p>
-            <div className="flex flex-wrap gap-3 pt-2">
+            <div className="flex flex-wrap gap-3 pt-1">
               <Link
                 to="/build"
                 className="rounded-xl bg-[var(--yodel-beacon)] px-5 py-3 text-sm font-black tracking-wide text-white transition hover:opacity-90"
@@ -88,6 +153,71 @@ export function HomePage({ daylight }: { daylight: boolean }) {
                 YODEL POD · COMING SOON
               </Link>
             </div>
+          </div>
+
+          {/* 3 Use-Case Splash Cards */}
+          <div className="grid gap-4 lg:grid-cols-3">
+            {USE_CASES.map((uc) => (
+              <div
+                key={uc.title}
+                className={`flex min-w-0 flex-col justify-between rounded-2xl border bg-[var(--yodel-bg)]/90 p-5 transition ${uc.borderAccent}`}
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={`inline-block rounded-full border px-2.5 py-0.5 text-[10px] font-black tracking-widest ${uc.accent}`}
+                    >
+                      {uc.badge}
+                    </span>
+                    <span
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--yodel-border)] bg-[var(--yodel-surface)]"
+                      style={{ color: uc.iconColor }}
+                    >
+                      {uc.icon}
+                    </span>
+                  </div>
+                  <h2 className="mt-3.5 text-xl font-black tracking-tight text-[var(--yodel-text)]">
+                    {uc.title}
+                  </h2>
+                  <p className="mt-2 text-sm leading-relaxed text-[var(--yodel-text-secondary)]">
+                    {uc.body}
+                  </p>
+                </div>
+                <div className="mt-4 flex flex-wrap gap-1.5 border-t border-[var(--yodel-border)] pt-3">
+                  {uc.tags.map((tag) => (
+                    <span
+                      key={tag}
+                      className="rounded-md border border-[var(--yodel-border)] bg-[var(--yodel-surface)] px-2 py-0.5 font-mono text-[10px] font-bold text-[var(--yodel-text-secondary)]"
+                    >
+                      {tag}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Protocol & Topology Overview (Previously Hero — Moved Above Inside Mobile App) */}
+      <section className="rounded-3xl border border-[var(--yodel-border)] bg-[var(--yodel-surface)] p-8 md:p-12">
+        <div className="flex flex-col gap-8 md:flex-row md:items-center md:justify-between">
+          <div className="max-w-2xl space-y-5">
+            <div className="inline-flex items-center gap-2 rounded-full border border-[var(--yodel-repaired)]/40 bg-[var(--yodel-repaired)]/10 px-3 py-1 text-xs font-extrabold tracking-widest text-[var(--yodel-repaired)] uppercase">
+              Protocol v2/v3 Architecture · How Yodel Works
+            </div>
+            <h2 className="text-3xl font-black tracking-tight md:text-5xl">
+              Realtime voice mesh, async fallback.
+            </h2>
+            <p className="text-base leading-relaxed text-[var(--yodel-text-secondary)] md:text-lg">
+              <strong className="text-[var(--yodel-text)]">Yodel is built for teams.</strong> Pair
+              your phone and Bluetooth headset with a pocket-sized{' '}
+              <strong className="text-[var(--yodel-text)]">915 MHz LoRa radio</strong> — stream true
+              Opus voice live across <code className={CODE_CLS}>#MAIN</code> and{' '}
+              <code className={CODE_CLS}>#SQUAD</code>, auto-repair dropped frames into verified
+              async clips, plot encrypted team GPS &amp; rally pins offline, and sync your whole
+              team with a single QR scan.
+            </p>
           </div>
 
           <div className="flex flex-col items-center rounded-2xl border border-[var(--yodel-border)] bg-[var(--yodel-bg)] p-6">

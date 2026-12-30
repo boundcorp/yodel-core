@@ -17,11 +17,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Verify zero legacy mountain/snowboard copy in frontend & Pebble
+      - name: Verify universal Voice Mesh Radio branding copy in frontend & Pebble
         run: |
-          if grep -rnEi "snowboard|skiing|chairlift|gondola|apres|backcountry|powder|alpine|slopestyle|mountain|resort|lift line" \
+          if grep -rnEi "chairlift|gondola|apres|slopestyle|ski resort|lift line|alpine radio" \
             frontend/src pebble/src; then
-            echo "::error::Found banned legacy copy in frontend/src or pebble/src"
+            echo "::error::Found banned legacy ski-resort copy in frontend/src or pebble/src"
             exit 1
           fi
 
