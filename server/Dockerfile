@@ -13,6 +13,7 @@ RUN pip install --no-cache-dir \
     numpy \
     pyserial \
     pyyaml \
+    whitenoise \
     faster-whisper
 
 WORKDIR /app
@@ -24,6 +25,8 @@ COPY yodel_django /app/yodel_django
 COPY bots /app/bots
 COPY templates /app/templates
 COPY static /app/static
+
+RUN mkdir -p /tmp/build-data && YODEL_DATA_DIR=/tmp/build-data python manage.py collectstatic --noinput && rm -rf /tmp/build-data
 
 ENV YODEL_HOST=0.0.0.0
 ENV YODEL_PORT=8787
