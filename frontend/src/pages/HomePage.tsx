@@ -53,6 +53,7 @@ const HERO_SCENES = [
     label: 'Snowboard Squad',
     image: 'hero/hero-snowboard.jpg',
     alt: 'Snowboarder carving down a sunlit snow slope at golden hour wearing a helmet and goggles',
+    objectPosition: '70% 35%',
     useCaseIdx: 0,
   },
   {
@@ -60,6 +61,7 @@ const HERO_SCENES = [
     label: 'ATV Off-Road',
     image: 'hero/hero-atv.jpg',
     alt: 'Off-road ATV rider tearing along a high-desert mountain dirt trail at golden hour',
+    objectPosition: '70% 35%',
     useCaseIdx: 0,
   },
   {
@@ -67,6 +69,7 @@ const HERO_SCENES = [
     label: 'City Fleet',
     image: 'hero/hero-taxi.jpg',
     alt: 'City fleet driver at twilight wearing a discreet lapel comms clip in a modern cab',
+    objectPosition: '70% 35%',
     useCaseIdx: 1,
   },
   {
@@ -74,6 +77,7 @@ const HERO_SCENES = [
     label: 'Field Ops',
     image: 'hero/hero-field.jpg',
     alt: 'Park service field worker on a forested ridge using a shoulder-mounted radio mic at golden hour',
+    objectPosition: '26% 28%',
     useCaseIdx: 2,
   },
 ];
@@ -140,7 +144,12 @@ const USE_CASES = [
 ];
 
 export function HomePage({ daylight }: { daylight: boolean }) {
-  const [sceneIdx, setSceneIdx] = useState(0);
+  const [sceneIdx, setSceneIdx] = useState(() => {
+    if (typeof window === 'undefined') return 0;
+    const requested = new URLSearchParams(window.location.search).get('scene');
+    const found = requested ? HERO_SCENES.findIndex((s) => s.id === requested) : -1;
+    return found >= 0 ? found : 0;
+  });
   const [pausedCycle, setPausedCycle] = useState(false);
 
   useEffect(() => {
@@ -170,8 +179,9 @@ export function HomePage({ daylight }: { daylight: boolean }) {
                 key={scene.id}
                 src={assetUrl(scene.image)}
                 alt={scene.alt}
-                className="absolute inset-0 h-full w-full object-cover object-[70%_35%] transition-all duration-[1200ms] ease-out"
+                className="absolute inset-0 h-full w-full object-cover transition-all duration-[1200ms] ease-out"
                 style={{
+                  objectPosition: scene.objectPosition,
                   opacity: isActive ? 0.9 : 0,
                   transform: isActive ? 'scale(1.03)' : 'scale(1.0)',
                 }}
