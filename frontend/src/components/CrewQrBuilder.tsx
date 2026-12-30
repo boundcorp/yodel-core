@@ -260,45 +260,59 @@ export function CrewQrBuilder() {
             Meshtastic Text-Only opt-in (captions, GPS &amp; pins only on public Meshtastic repeaters)
           </label>
 
-          {/* Optional Self-Hosted Yodel Base Uplink */}
-          <div className="grid gap-3 rounded-xl border border-[var(--yodel-border)] bg-[var(--yodel-bg)]/70 p-3 sm:grid-cols-2">
-            <div>
-              <label className="block text-[10px] font-bold text-[var(--yodel-text-secondary)] uppercase">
-                Optional Yodel Base URL (wss://)
-              </label>
-              <input
-                type="text"
-                value={serverUrl}
-                onChange={(e) => setServerUrl(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-[var(--yodel-border)] bg-[var(--yodel-surface)] px-2.5 py-1.5 font-mono text-xs text-[var(--yodel-text)] focus:border-[var(--yodel-repaired)] focus:outline-none"
-                placeholder="wss://base.example.com/ws (optional)"
-              />
-            </div>
-            <div>
-              <label className="block text-[10px] font-bold text-[var(--yodel-text-secondary)] uppercase">
-                Server Name &amp; Crew Visibility
-              </label>
-              <div className="mt-1 flex items-center gap-2">
+          {/* Optional Self-Hosted Yodel Base Server Uplink */}
+          <div className="space-y-2 rounded-xl border border-[var(--yodel-border)] bg-[var(--yodel-bg)]/70 p-3">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="block text-[10px] font-bold text-[var(--yodel-text-secondary)] uppercase">
+                  Optional Yodel Base URL (wss://)
+                </label>
                 <input
                   type="text"
-                  value={serverName}
-                  onChange={(e) => setServerName(e.target.value)}
-                  className="min-w-0 flex-1 rounded-lg border border-[var(--yodel-border)] bg-[var(--yodel-surface)] px-2.5 py-1.5 font-mono text-xs text-[var(--yodel-text)] focus:border-[var(--yodel-repaired)] focus:outline-none"
-                  placeholder="Yodel Base"
+                  value={serverUrl}
+                  onChange={(e) => setServerUrl(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-[var(--yodel-border)] bg-[var(--yodel-surface)] px-2.5 py-1.5 font-mono text-xs text-[var(--yodel-text)] focus:border-[var(--yodel-repaired)] focus:outline-none"
+                  placeholder="wss://base.example.com/ws (optional)"
                 />
-                <button
-                  type="button"
-                  onClick={() => setServerPublic((v) => !v)}
-                  className={`shrink-0 rounded-lg border px-2 py-1.5 font-mono text-[10px] font-extrabold ${
-                    serverPublic
-                      ? 'border-[var(--yodel-live)] bg-[var(--yodel-live)]/15 text-[var(--yodel-live)]'
-                      : 'border-[var(--yodel-border)] bg-[var(--yodel-surface)] text-[var(--yodel-text-secondary)]'
-                  }`}
-                >
-                  {serverPublic ? 'PUBLIC' : 'PRIVATE'}
-                </button>
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-[var(--yodel-text-secondary)] uppercase">
+                  Crew / Server Name &amp; Visibility
+                </label>
+                <div className="mt-1 flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={serverName}
+                    onChange={(e) => setServerName(e.target.value)}
+                    className="min-w-0 flex-1 rounded-lg border border-[var(--yodel-border)] bg-[var(--yodel-surface)] px-2.5 py-1.5 font-mono text-xs text-[var(--yodel-text)] focus:border-[var(--yodel-repaired)] focus:outline-none"
+                    placeholder="Yodel Base"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setServerPublic((v) => !v)}
+                    className={`shrink-0 rounded-lg border px-2 py-1.5 font-mono text-[10px] font-extrabold ${
+                      serverPublic
+                        ? 'border-[var(--yodel-live)] bg-[var(--yodel-live)]/15 text-[var(--yodel-live)]'
+                        : 'border-[var(--yodel-border)] bg-[var(--yodel-surface)] text-[var(--yodel-text-secondary)]'
+                    }`}
+                  >
+                    {serverPublic ? 'PUBLIC' : 'PRIVATE'}
+                  </button>
+                </div>
               </div>
             </div>
+            <p className="text-[11px] leading-relaxed text-[var(--yodel-text-secondary)]">
+              Leave blank for strict off-grid LoRa, or peer with 1–2 Yodel Base Servers (configure
+              a 2nd failover server in mobile Settings). Air-gapped{' '}
+              <code className="rounded bg-[var(--yodel-panel)] px-1 py-0.5 font-mono text-[10px]">
+                LOCAL_ACCOUNTS
+              </code>{' '}
+              servers also issue one-time{' '}
+              <code className="rounded bg-[var(--yodel-panel)] px-1 py-0.5 font-mono text-[10px]">
+                yodel://enroll/v2
+              </code>{' '}
+              QRs from their Web Console.
+            </p>
           </div>
 
           {/* Encoded URI + Copy */}
@@ -353,7 +367,7 @@ export function CrewQrBuilder() {
             )}
           </div>
           <div className="mt-3 text-center font-mono text-[10px] font-bold text-[var(--yodel-text-secondary)]">
-            SCAN WITH ANDROID CAMERA
+            SCAN WITH iOS OR ANDROID CAMERA
           </div>
           <div className="mt-0.5 font-mono text-[10px] text-[var(--yodel-beacon)]">
             {profile} · {kbps} kbps · AES-256-GCM

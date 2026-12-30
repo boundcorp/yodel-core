@@ -3,7 +3,7 @@
 > Durable working memory for hourly self-managed development, verification, and iteration across `yodel-chat/yodel-core` (public open-source core) and `boundcorp/yodel` (private mobile Play Store/App Store + SaaS cloud). Updated at the end of every verified tick.
 
 ## Current Health Snapshot
-- **Active Autonomous Grind Watch:** Watch #4 (`task-6023`, hourly `15 * * * *`, **Auth v2 + Crew-First + 3-State Presence (`LIVE`/`IDLE`/`DISCONNECTED`) + App & Server Onboarding UI+UX**, Ticks 15–24 remaining of 24h window; Ticks 1–14 complete — **Wake Words 3-State Presence Banner + Neural Tip, App-Wide WCAG Daylight High-Contrast Audit & Fix (6 screens), 53/53 Android JUnit + 28/28 mobile TS + 63/63 Android/iOS API parity + 15/15 Headless Emulator UX Tour PASS**, `CrewGpsProtocolDemo` `FLAG_IDLE 0x08` + 6-Pillar Auth v2 Homepage live on GH Pages, live Yodel Base Console Onboarding Round 2 on `https://base.yodelchat.com/`, **23/23** Django + **25/25** C++17 tests, BOTH CI pipelines GREEN!)
+- **Active Autonomous Grind Watch:** Watch #4 (`task-6023`, hourly `15 * * * *`, **Auth v2 + Crew-First + 3-State Presence (`LIVE`/`IDLE`/`DISCONNECTED`) + App & Server Onboarding UI+UX**, Ticks 16–24 remaining of 24h window; Ticks 1–15 complete — **Full Core Docs Sync (`VISION_AND_ROADMAP.md`, `yodel-base-and-bench.md`) & `/build` `CrewQrBuilder` Auth v2/iOS+Android Polish (`yodel-core`), Wake Words 3-State Banner + App-Wide WCAG Daylight Fixes + 53/53 Android JUnit (`boundcorp/yodel`), 15/15 Headless Emulator UX Tour PASS, BOTH CI pipelines 100% GREEN**, live Yodel Base Console on `https://base.yodelchat.com/`, **23/23** Django + **28/28** mobile TS + **63/63** Android/iOS API parity + **25/25** C++17 tests!)
 - **Repos:**
   - `yodel-chat/yodel-core` (PUBLIC, GitHub Pages live at `https://yodel-chat.github.io/yodel-core/`): Phase 0A (T1000-E hardware bring-up: **15/15** C++17 host tests + both ARM `tracker_t1000e` S140 v7.3.0 `.uf2` images at `base=0x27000`) + Phase 0B (Pebble SDK 3/4 `messageKeys` array `10000..10005`, `wscript`, `APP_MSG_BUSY` `CMD_PTT_UP` retry queue, deduped `"RX:"`/`"PIN:"` vibes, `TUPLE_CSTRING`/`INT` checks, `PBL_ROUND` layout, UTF-8 safe copy — rect & round C11 sims PASS) + 3-slide interactive Hero topology slider live!
   - `boundcorp/yodel` (PRIVATE): `mobile/` Expo React Native + Kotlin/C++/Swift app + deferred SaaS Django backend (`21/21` Android JUnit incl. Pebble multi-byte UTF-8 truncation <=256 B budget, `12/12` emulator UX tour).
@@ -72,6 +72,9 @@
 
 ## Visual UX Critique Log
 *(Every UI tick inspects captured screenshots via multimodal vision and logs real layout/contrast/ergonomics issues here to fix in the next tick.)*
+
+- **2026-12-30 (Watch #4 Tick 15 Visual Check — `/build` `CrewQrBuilder` Auth v2 & iOS/Android Copy Polish: Dark / Daylight / `390px` Mobile):**
+  - `w4_tick15_build_qr/build_dark.png`, `build_daylight.png`, `build_mobile.png`: Verified updated `CREW / SERVER NAME & VISIBILITY` block with `1–2 Yodel Base Servers` + `LOCAL_ACCOUNTS` `yodel://enroll/v2` guidance and fixed `SCAN WITH iOS OR ANDROID CAMERA` caption beneath the scannable SVG QR. Zero contrast, truncation, or overflow defects across all 3 captures.
 
 - **2026-12-30 (Watch #4 Tick 14 Visual Check — Wake Words 3-State Onboarding & App-Wide Daylight High-Contrast Audit on Headless `MeditatePixel`):**
   - `w4_tick14_wake_daylight_qa/01_crews_modal_dark.png`, `02_wake_idle_banner_dark.png`, `03_wake_neural_tip_dark.png`, `04_wake_daylight.png`, `05_onboarding_step1_daylight.png` → `05_onboarding_step1_daylight_fixed.png`, `05b_onboarding_cloud_daylight_fixed.png`, `07_settings_checkboxes_daylight_fixed.png`:
@@ -187,6 +190,11 @@
 ---
 
 ## Tick Log
+- **Watch #4 Tick 15/24 (2026-12-30 — `yodel-chat/yodel-core` Core Docs Sync (`VISION_AND_ROADMAP.md`, `yodel-base-and-bench.md`) & `/build` `CrewQrBuilder` Auth v2 Polish):**
+  - Rewrote stale Watch #1 `docs/VISION_AND_ROADMAP.md` to match Watch #4 reality (iOS + Android `com.yodelchat.app` TestFlight & Play Internal LIVE, **53/53** JUnit, **28/28** TS, **63/63** iOS Swift parity, **15/15** emulator UX tour, **25/25** C++17 firmware tests + Auto-CAD SF7/SF10, **23/23** Django Auth v2 server tests, Single-Mic Neural ONNX wake, 3-state presence, and 4-role taxonomy).
+  - Updated `docs/yodel-base-and-bench.md` from draft `base/` spec to the shipped Django 5 ASGI `server/` (`YRX2`/`*CRC8`/`YTX10`/`YCAD`/`YOK,Q` USB-CDC **RF-IP Gateway**, Auth v2 sovereign modes `OPEN_KEYPAIR`/`LOCAL_ACCOUNTS`+`yodel://enroll/v2`/`CLOUD_FEDERATED`, blind-by-default `SwarmNackCache`, and opt-in `🤖 Yodel Base · STT`).
+  - Polished `frontend/src/components/CrewQrBuilder.tsx` (`SCAN WITH iOS OR ANDROID CAMERA`, `Crew / Server Name & Visibility`, `1–2 Yodel Base Servers` & `yodel://enroll/v2` helper note).
+  - Verified `./scripts/verify_all.sh` **6/6 PASS**, dual-repo GitHub Actions CI **GREEN** (`boundcorp/yodel@3729da4`, `yodel-chat/yodel-core@0cec08b`), live `https://base.yodelchat.com/` healthy, and visually audited 3 headless Chrome `/build` captures (`w4_tick15_build_qr/`).
 - **Watch #4 Tick 14/24 (2026-12-30 — `boundcorp/yodel` Mobile: Wake Words 3-State Onboarding, App-Wide WCAG Daylight Contrast Fixes & 53/53 Android JUnit):**
   - Upgraded `mobile/src/app/wake-words.tsx` with 3-state presence awareness (`CREW OFFLINE` / `CREW IDLE (SPECTATE)` replacing legacy `SERVER PAUSED`), an actionable `IDLE`/`OFFLINE` banner with 1-tap `GO LIVE →` resume, and a compact `NEURAL TIP` banner when zero rules are acoustically trained yet.
   - Audited every hardcoded `#0B1016` text color across `mobile/src/` after spotting low Daylight contrast on Step 1 of `onboarding.tsx`; replaced hardcoded `#0B1016` on accent fills with `theme.beaconText` across `onboarding.tsx` (mode tabs + Claim button), `_layout.tsx` (`Enroll & Connect`), `CrewMapWidget.tsx` (`MAP|RADAR` + Rally Pin badge), `settings.tsx` & `radio-setup.tsx` (all `✓` checkboxes), and `index.tsx` (`SEND` button).
