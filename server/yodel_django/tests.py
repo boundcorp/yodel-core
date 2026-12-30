@@ -985,3 +985,104 @@ class AuthV2ServerModesTests(TestCase):
         self.assertIn('id="enrollUserInput"', html)
         self.assertIn("ARCGIS_DARK_BASE", html)
         self.assertIn("ARCGIS_DAYLIGHT_TOPO", html)
+
+    def test_login_blocks_open_redirect_and_syncs_console_theme(self):
+        from django.contrib.auth import get_user_model
+        from yodel_django.models import ServerConfig
+
+        User = get_user_model()
+        User.objects.create_user("alice", "a@example.com", "strong-pass-123")
+        ServerConfig.objects.create(name="Dispatch Hub", auth_mode="LOCAL_ACCOUNTS")
+
+        client = Client()
+        r_get = client.get("/login/")
+        self.assertEqual(r_get.status_code, 200)
+        html = r_get.content.decode("utf-8")
+        self.assertIn("yodel_theme", html)
+        self.assertIn("LOCAL_ACCOUNTS", html)
+        self.assertIn("yodel://enroll/v2", html)
+
+        # Protocol-relative and external open-redirect attempts must be neutralized to "/"
+        for bad_next in ("//evil.example/phish", "/\\evil.example", "https://evil.example/phish"):
+            c = Client()
+            r_post = c.post(
+                "/login/",
+                {"username": "alice", "password": "strong-pass-123", "next": bad_next},
+            )
+            self.assertEqual(r_post.status_code, 302)
+            self.assertEqual(r_post["Location"], "/")
+
+    def test_enroll_rbac_non_staff_rejection_expired_token_and_malformed_inputs(self):
+        import datetime
+        from django.contrib.auth import get_user_model
+        from django.utils import timezone
+        from yodel_django.models import EnrollmentToken, ServerConfig
+
+        User = get_user_model()
+        owner = User.objects.create_superuser("boss", "b@example.com", "boss-pass-123")
+        member = User.objects.create_user("member1", "m@example.com", "member-pass-123")
+        ServerConfig.objects.create(name="County Radio", owner=owner, auth_mode="LOCAL_ACCOUNTS")
+
+        # Regular authenticated non-staff user gets 403 on enrollment creation
+        c_mem = Client()
+        c_mem.force_login(member)
+        r_forbid = c_mem.post(
+            "/api/auth/enroll/create",
+            data=json.dumps({"username": "member1"}),
+            content_type="application/json",
+        )
+        self.assertEqual(r_forbid.status_code, 403)
+
+        # Non-integer TTL returns 400 (never 500), and malformed JSON on /api/crews/create returns 400
+        c_own = Client()
+        c_own.force_login(owner)
+        r_bad_ttl = c_own.post(
+            "/api/auth/enroll/create",
+            data=json.dumps({"username": "member1", "expiresInMinutes": "not-a-number"}),
+            content_type="application/json",
+        )
+        self.assertEqual(r_bad_ttl.status_code, 400)
+        r_bad_json = c_own.post("/api/crews", data="{bad", content_type="application/json")
+        self.assertEqual(r_bad_json.status_code, 400)
+
+        # Non-integer deviceId on /api/auth/challenge returns 400
+        r_bad_dev = Client().post(
+            "/api/auth/challenge",
+            data=json.dumps({"userPubHex": "a" * 64, "deviceId": "nope"}),
+            content_type="application/json",
+        )
+        self.assertEqual(r_bad_dev.status_code, 400)
+
+        # Expired enrollment token returns 404 on redeem
+        expired_tok = EnrollmentToken.objects.create(
+            token="expired-tok-9999",
+            django_user=member,
+            created_by=owner,
+            expires_at=timezone.now() - datetime.timedelta(minutes=5),
+        )
+        root_priv = Ed25519PrivateKey.generate()
+        dev_pub = Ed25519PrivateKey.generate().public_key().public_bytes(
+            serialization.Encoding.Raw, serialization.PublicFormat.Raw
+        )
+        cert = DeviceCert.issue(root_priv, dev_pub, device_id=0x5555)
+        r_exp = Client().post(
+            "/api/auth/enroll/redeem",
+            data=json.dumps({"token": expired_tok.token, "deviceCertHex": cert.to_bytes().hex()}),
+            content_type="application/json",
+        )
+        self.assertEqual(r_exp.status_code, 404)
+
+    def test_healthz_exposes_auth_mode_and_runtime_schema(self):
+        from yodel_django.models import ServerConfig
+
+        ServerConfig.objects.create(name="Yodel Base", auth_mode="CLOUD_FEDERATED")
+        resp = Client().get("/healthz")
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["service"], "yodel-base")
+        self.assertEqual(data["authMode"], "CLOUD_FEDERATED")
+        self.assertIn("rfGateway", data)
+        self.assertIn("swarmCache", data)
+        self.assertIn("opus", data)
+        self.assertIn("stt", data)

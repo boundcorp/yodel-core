@@ -3,6 +3,7 @@ import json
 import re
 import secrets
 from pathlib import Path
+from urllib.parse import urlencode
 
 from django.conf import settings as django_settings
 from django.contrib.auth import authenticate, get_user_model, login, logout
@@ -10,6 +11,7 @@ from django.db.models import Q
 from django.http import FileResponse, HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
@@ -115,8 +117,19 @@ def login_view(request: HttpRequest) -> HttpResponse:
     if request.user.is_authenticated:
         return redirect("/")
     error = None
-    next_url = request.GET.get("next") or request.POST.get("next") or "/"
-    if not next_url.startswith("/"):
+    raw_next = (request.GET.get("next") or request.POST.get("next") or "/").strip()
+    if (
+        raw_next.startswith("/")
+        and not raw_next.startswith("//")
+        and not raw_next.startswith("/\\")
+        and url_has_allowed_host_and_scheme(
+            raw_next,
+            allowed_hosts={request.get_host()},
+            require_https=request.is_secure(),
+        )
+    ):
+        next_url = raw_next
+    else:
         next_url = "/"
 
     if request.method == "POST":
@@ -178,6 +191,7 @@ def healthz_view(_request: HttpRequest) -> JsonResponse:
             "service": "yodel-base",
             "serverName": cfg.name,
             "serverOwner": cfg.owner.username if cfg.owner else None,
+            "authMode": cfg.auth_mode,
             "requireBrowserAuth": cfg.require_browser_auth,
             "publicCrews": [
                 {"slug": c["slug"], "name": c["name"], "owner": c["owner__username"]} for c in pub_crews
@@ -325,7 +339,10 @@ def update_crew_visibility_view(request: HttpRequest, slug: str) -> JsonResponse
     if not (is_server_owner or is_crew_owner):
         return JsonResponse({"error": "Only the Crew Owner or Server Owner can change crew visibility."}, status=403)
 
-    body = json.loads(request.body.decode("utf-8") or "{}")
+    try:
+        body = json.loads(request.body.decode("utf-8") or "{}")
+    except json.JSONDecodeError:
+        return JsonResponse({"error": "Invalid JSON"}, status=400)
     crew.is_public = bool(body.get("isPublic", False))
     crew.save(update_fields=["is_public", "updated_at"])
     return JsonResponse({"ok": True, "slug": crew.slug, "isPublic": crew.is_public})
@@ -340,7 +357,10 @@ def create_crew_view(request: HttpRequest) -> JsonResponse:
     if not is_server_owner:
         return JsonResponse({"error": "Only the Server Owner can create new crews."}, status=403)
 
-    body = json.loads(request.body.decode("utf-8") or "{}")
+    try:
+        body = json.loads(request.body.decode("utf-8") or "{}")
+    except json.JSONDecodeError:
+        return JsonResponse({"error": "Invalid JSON"}, status=400)
     name = str(body.get("name", "")).strip()[:64]
     if not name:
         return JsonResponse({"error": "Crew name is required."}, status=400)
@@ -418,7 +438,10 @@ def auth_challenge_view(request: HttpRequest) -> JsonResponse:
         if not _HEX64_RE.match(user_pub_hex):
             return JsonResponse({"error": "Valid 64-hex userPubHex or deviceCertHex required"}, status=400)
         device_pub_hex = user_pub_hex
-        device_id = int(body.get("deviceId", 0)) & 0xFFFF
+        try:
+            device_id = int(body.get("deviceId", 0)) & 0xFFFF
+        except (TypeError, ValueError):
+            return JsonResponse({"error": "deviceId must be an integer"}, status=400)
 
     challenge_id = secrets.token_hex(16)
     nonce_hex = secrets.token_hex(32)
@@ -532,7 +555,10 @@ def enroll_create_view(request: HttpRequest) -> JsonResponse:
 
     username = str(body.get("username", "")).strip()
     label = str(body.get("label", "")).strip()[:64]
-    ttl_min = max(1, min(1440, int(body.get("expiresInMinutes", 30))))
+    try:
+        ttl_min = max(1, min(1440, int(body.get("expiresInMinutes", 30))))
+    except (TypeError, ValueError):
+        return JsonResponse({"error": "expiresInMinutes must be an integer"}, status=400)
     User = get_user_model()
     target_user = User.objects.filter(username=username, is_active=True).first() if username else request.user
     if target_user is None:
@@ -548,7 +574,8 @@ def enroll_create_view(request: HttpRequest) -> JsonResponse:
         expires_at=expires_at,
     )
     ws_url = _build_ws_url(request)
-    enroll_uri = f"yodel://enroll/v2?srv={ws_url}&tok={tok}&user={target_user.username}"
+    enroll_qs = urlencode({"srv": ws_url, "tok": tok, "user": target_user.username})
+    enroll_uri = f"yodel://enroll/v2?{enroll_qs}"
     return JsonResponse(
         {
             "ok": True,
@@ -825,7 +852,10 @@ def crew_roster_view(request: HttpRequest, slug: str) -> JsonResponse:
     if not verify_signed_roster(roster, owner_sig_hex):
         return JsonResponse({"error": "Invalid Crew Owner Ed25519 signature over roster"}, status=403)
 
-    new_epoch = int(roster.get("keyEpoch", 1))
+    try:
+        new_epoch = int(roster.get("keyEpoch", 1))
+    except (TypeError, ValueError):
+        return JsonResponse({"error": "keyEpoch must be uint16 (1..65535)"}, status=400)
     if new_epoch < 1 or new_epoch > 65535:
         return JsonResponse({"error": "keyEpoch must be uint16 (1..65535)"}, status=400)
 

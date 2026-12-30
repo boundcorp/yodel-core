@@ -9,8 +9,8 @@
       try {
         var qs = new URLSearchParams(window.location.search);
         var qTheme = qs.get('theme');
-        var saved = qTheme || localStorage.getItem('yodel_base_theme');
-        if (saved === 'daylight') document.documentElement.classList.add('daylight');
+        var saved = qTheme || localStorage.getItem('yodel_theme') || localStorage.getItem('yodel_base_theme');
+        if (saved === 'daylight' || saved === 'light') document.documentElement.classList.add('daylight');
       } catch (_) {}
     })();
   </script>
@@ -421,7 +421,11 @@
         <button type="button" id="copyWsBtn" class="ghost-btn">Copy URL</button>
       </div>
       <div class="connect-hint">
-        Paste this uplink in <strong>Yodel Mobile → Gear → Servers</strong>, or sign in above and display a scannable Crew QR for teammates.
+        {% if auth_mode == 'LOCAL_ACCOUNTS' %}
+        Air-gapped <strong>LOCAL_ACCOUNTS</strong> mode: sign in above and open <strong>Setup &amp; Enrollment</strong> to mint a 1-time <code>yodel://enroll/v2</code> QR for mobile phones.
+        {% else %}
+        Paste this uplink in <strong>Yodel Mobile → Settings</strong> (or <strong>Crews → Add Crew</strong>), or sign in above to display a scannable Crew QR for teammates.
+        {% endif %}
       </div>
     </div>
   </div>
@@ -440,7 +444,9 @@
         themeBtn.addEventListener('click', function () {
           root.classList.toggle('daylight');
           try {
-            localStorage.setItem('yodel_base_theme', root.classList.contains('daylight') ? 'daylight' : 'dark');
+            const isLight = root.classList.contains('daylight');
+            localStorage.setItem('yodel_theme', isLight ? 'light' : 'dark');
+            localStorage.setItem('yodel_base_theme', isLight ? 'daylight' : 'dark');
           } catch (_) {}
           syncThemeLabel();
         });

@@ -638,7 +638,7 @@ pio run -e t1000e -e t1000e_relay
               <code className={CODE_CLS}>.github/workflows/yodel-ci.yml</code> (brand-copy lint,
               portable Vite builds for <code className={CODE_CLS}>/</code> &amp;{' '}
               <code className={CODE_CLS}>/yodel-core/</code>, 25 C++17 T1000-E relay/CAD/serial
-              suites, 24 Django Yodel Base Auth v2 &amp; gateway tests, Pebble rect+round sims, and
+              suites, 27 Django Yodel Base Auth v2 &amp; gateway tests, Pebble rect+round sims, and
               Python AES-256-GCM interop):
             </p>
 
