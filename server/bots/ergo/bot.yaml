@@ -1,0 +1,15 @@
+name: ergo
+description: Personal Ergonaut bridge — routes private 1:1 Yodel DMs to your configured Ergonaut server bots and returns concise radio replies.
+icon: "🤖"
+color: orange
+instructions: agents.md
+timezone: America/Los_Angeles
+current_time: true
+max_turns: 8
+tools:
+  - tools/ergonaut_bridge.py
+permissions:
+  yodel_default_trigger: DM_ONLY
+  yodel_default_reply: CAPTION_ONLY
+  yodel_default_can_drop_pins: false
+  yodel_default_can_tx_channel: false

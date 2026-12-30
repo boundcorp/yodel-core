@@ -6,7 +6,7 @@ from pathlib import Path
 from django.contrib.auth import get_user_model
 from django.db import transaction
 
-from .models import Crew, CrewMembership, ServerConfig
+from .models import ChannelBotBinding, Crew, CrewMembership, ServerConfig
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_ROOMS = [
@@ -182,6 +182,29 @@ def sync_toml_to_db() -> ServerConfig:
                     "handle": m_user.username.lower(),
                     "role": CrewMembership.ROLE_MEMBER,
                     "invited_by": c_owner,
+                },
+            )
+
+        # Optional django-ergo bot bootstrap per crew (e.g. YODEL_BOOTSTRAP_BOTS=scout,ergo)
+        env_bots = [
+            b.strip().lower()
+            for b in os.environ.get("YODEL_BOOTSTRAP_BOTS", "").split(",")
+            if b.strip()
+        ]
+        crew_bots = [str(b).strip().lower() for b in (c.get("bots") or []) if str(b).strip()]
+        for bot_name in dict.fromkeys([*crew_bots, *env_bots]):
+            ChannelBotBinding.objects.get_or_create(
+                crew=crew,
+                bot_name=bot_name,
+                defaults={
+                    "display_name": bot_name.title(),
+                    "trigger_mode": ChannelBotBinding.TRIGGER_DM_ONLY,
+                    "reply_mode": ChannelBotBinding.REPLY_CAPTION_ONLY,
+                    "can_drop_pins": bot_name == "scout",
+                    "can_tx_channel": False,
+                    "can_tx_lora": False,
+                    "enabled": True,
+                    "added_by": c_owner,
                 },
             )
 

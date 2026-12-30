@@ -1,0 +1,17 @@
+name: scout
+description: DM-first voice mesh assistant for crew catch-up summaries, live teammate bearings, Open-Meteo weather, and crew rally pins.
+icon: "🧭"
+color: cyan
+instructions: agents.md
+timezone: America/Los_Angeles
+current_time: true
+max_turns: 8
+tools:
+  - tools/yodel_tools.py
+toolkits:
+  - yodel_django.bots_runtime:make_yodel_toolkit
+permissions:
+  yodel_default_trigger: DM_ONLY
+  yodel_default_reply: CAPTION_ONLY
+  yodel_default_can_drop_pins: true
+  yodel_default_can_tx_channel: false

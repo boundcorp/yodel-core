@@ -12,6 +12,7 @@ RUN pip install --no-cache-dir \
     cryptography \
     numpy \
     pyserial \
+    pyyaml \
     faster-whisper
 
 WORKDIR /app
@@ -20,6 +21,7 @@ COPY asgi.py /app/asgi.py
 COPY manage.py /app/manage.py
 COPY yodel-base.example.toml /app/yodel-base.example.toml
 COPY yodel_django /app/yodel_django
+COPY bots /app/bots
 COPY templates /app/templates
 COPY static /app/static
 

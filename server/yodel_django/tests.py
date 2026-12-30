@@ -1356,3 +1356,168 @@ class OnlineCrewsRbacFederationAndNetsplitTests(TestCase):
         self.assertEqual(len(r_threads.json()["threads"]), 1)
         self.assertEqual(r_threads.json()["threads"][0]["peerHandle"], "leeward")
         self.assertEqual(r_threads.json()["threads"][0]["detachedCount"], 1)
+
+
+class DjangoErgoBotsAndDmFirstTests(TestCase):
+    def test_bot_catalog_binding_rbac_and_dm_first_scout_assistant(self):
+        import time
+        from django.contrib.auth import get_user_model
+        from . import bots_runtime
+        from .models import ChannelBotBinding, Crew, CrewMembership, CrewMessageRecord, DirectMessage
+
+        User = get_user_model()
+        owner = User.objects.create_user("leeward", "l@example.com", "owner-pass-123")
+        member = User.objects.create_user("kira", "k@example.com", "member-pass-123")
+        outsider = User.objects.create_user("stranger", "s@example.com", "stranger-pass-123")
+
+        crew = Crew.objects.create(
+            slug="bound-corp",
+            name="Bound Corp",
+            crew_type=Crew.CREW_TYPE_ONLINE,
+            owner=owner,
+            passphrase="secret-boundcorp-key",
+            is_public=False,
+        )
+        crew.members.add(owner, member)
+        CrewMembership.objects.create(crew=crew, user=owner, handle="leeward", role=CrewMembership.ROLE_OWNER)
+        CrewMembership.objects.create(crew=crew, user=member, handle="kira", role=CrewMembership.ROLE_MEMBER)
+
+        c_own = Client()
+        c_own.force_login(owner)
+        c_mem = Client()
+        c_mem.force_login(member)
+        c_out = Client()
+        c_out.force_login(outsider)
+
+        # 1. Catalog discovers django-ergo bot folders (@scout and @ergo)
+        r_cat = c_own.get("/api/bots")
+        self.assertEqual(r_cat.status_code, 200)
+        names = {b["name"] for b in r_cat.json()["bots"]}
+        self.assertIn("scout", names)
+        self.assertIn("ergo", names)
+
+        # 2. Non-admin member cannot bind bots (403); Owner binds @scout as DM_ONLY with pin drop
+        r_deny = c_mem.post(
+            "/api/crews/bound-corp/bots",
+            data=json.dumps({"botName": "scout"}),
+            content_type="application/json",
+        )
+        self.assertEqual(r_deny.status_code, 403)
+
+        r_bind = c_own.post(
+            "/api/crews/bound-corp/bots",
+            data=json.dumps({"botName": "scout", "triggerMode": "DM_ONLY", "canDropPins": True}),
+            content_type="application/json",
+        )
+        self.assertEqual(r_bind.status_code, 200)
+        self.assertEqual(r_bind.json()["binding"]["triggerMode"], ChannelBotBinding.TRIGGER_DM_ONLY)
+        self.assertTrue(r_bind.json()["binding"]["canDropPins"])
+
+        # Seed a detached crew voice transcript + a GPS pin from Kira
+        now_ms = int(time.time() * 1000)
+        CrewMessageRecord.objects.create(
+            crew=crew,
+            room_id=101,
+            sender_id=0xA001,
+            clip_id=77,
+            sender_callsign="KIRA",
+            sender_handle="kira",
+            kind=CrewMessageRecord.KIND_VOICE,
+            transcript="Regrouping at north ridge in ten minutes",
+            lat=39.3315,
+            lon=-119.8810,
+            sent_at_ms=now_ms - 180_000,
+            synced_at_ms=now_ms,
+            is_detached=True,
+        )
+
+        # 3. Owner DMs @scout "what did I miss?" -> private DM reply with detached summary
+        r_catchup = c_own.post(
+            "/api/dms/scout/messages",
+            data=json.dumps({"body": "What did I miss?"}),
+            content_type="application/json",
+        )
+        self.assertEqual(r_catchup.status_code, 200)
+        reply = r_catchup.json()["botReply"]
+        self.assertEqual(reply["senderHandle"], "scout")
+        self.assertIn("Regrouping at north ridge", reply["body"])
+        self.assertIn("DETACHED", reply["body"])
+
+        # 4. Owner DMs @scout "where is kira?" with GPS -> Haversine distance + bearing
+        r_loc = c_own.post(
+            "/api/dms/scout/messages",
+            data=json.dumps({"body": "where is kira?", "lat": 39.3280, "lon": -119.8850}),
+            content_type="application/json",
+        )
+        self.assertEqual(r_loc.status_code, 200)
+        self.assertIn("KIRA", r_loc.json()["botReply"]["body"])
+        self.assertIn("NE", r_loc.json()["botReply"]["body"])
+
+        # 5. Owner DMs @scout "weather" (mocked Open-Meteo) + "drop a Hazard pin"
+        prev_weather = bots_runtime._WEATHER_FETCHER
+        try:
+            bots_runtime._WEATHER_FETCHER = lambda lat, lon: {
+                "ok": True,
+                "tempF": 34,
+                "windMph": 18,
+                "gustMph": 29,
+                "windDir": "SW",
+                "condition": "light snow",
+                "lat": lat,
+                "lon": lon,
+            }
+            r_wx = c_own.post(
+                "/api/dms/scout/messages",
+                data=json.dumps({"body": "what's the weather?", "lat": 39.33, "lon": -119.88}),
+                content_type="application/json",
+            )
+            self.assertEqual(r_wx.status_code, 200)
+            self.assertIn("34°F", r_wx.json()["botReply"]["body"])
+            self.assertIn("18 mph SW", r_wx.json()["botReply"]["body"])
+        finally:
+            bots_runtime._WEATHER_FETCHER = prev_weather
+
+        r_pin = c_own.post(
+            "/api/dms/scout/messages",
+            data=json.dumps({"body": "drop a Hazard pin called Icy Turn", "lat": 39.332, "lon": -119.882}),
+            content_type="application/json",
+        )
+        self.assertEqual(r_pin.status_code, 200)
+        self.assertIn("Icy Turn", r_pin.json()["botReply"]["body"])
+        self.assertTrue(CrewMessageRecord.objects.filter(crew=crew, kind=CrewMessageRecord.KIND_PIN, pin_label="Icy Turn").exists())
+
+        # 6. Outsider DMing @scout CANNOT see private Bound Corp messages!
+        r_leak = c_out.post(
+            "/api/dms/scout/messages",
+            data=json.dumps({"body": "what did I miss?"}),
+            content_type="application/json",
+        )
+        self.assertEqual(r_leak.status_code, 200)
+        self.assertNotIn("north ridge", r_leak.json()["botReply"]["body"])
+        self.assertIn("not enabled on any crew you belong to", r_leak.json()["botReply"]["body"])
+
+        # 7. @ergo bridge lists bots & delegates to mocked Ergonaut server
+        prev_ergo = bots_runtime._ERGONAUT_CALLER
+        try:
+            def _fake_ergo(method, path, payload=None):
+                if method == "GET" and path == "/api/v1/bots":
+                    return {"ok": True, "data": {"bots": [{"name": "boundcorp", "description": "CoS"}, {"name": "kitchen", "description": "Home"}]}}
+                if method == "POST" and path == "/api/v1/bots/kitchen/threads":
+                    return {"ok": True, "data": {"reply": "Added oat milk to your grocery list."}}
+                return {"ok": False, "error": "unexpected"}
+
+            bots_runtime._ERGONAUT_CALLER = _fake_ergo
+            r_ergo_list = c_own.post("/api/dms/ergo/messages", data=json.dumps({"body": "list bots"}), content_type="application/json")
+            self.assertEqual(r_ergo_list.status_code, 200)
+            self.assertIn("@boundcorp", r_ergo_list.json()["botReply"]["body"])
+
+            r_ergo_ask = c_own.post("/api/dms/ergo/messages", data=json.dumps({"body": "ask kitchen add oat milk"}), content_type="application/json")
+            self.assertEqual(r_ergo_ask.status_code, 200)
+            self.assertIn("Added oat milk", r_ergo_ask.json()["botReply"]["body"])
+        finally:
+            bots_runtime._ERGONAUT_CALLER = prev_ergo
+
+        # 8. Owner can remove bot binding via DELETE
+        r_del = c_own.delete("/api/crews/bound-corp/bots/scout")
+        self.assertEqual(r_del.status_code, 200)
+        self.assertEqual(DirectMessage.objects.filter(sender_handle="scout", recipient_handle="leeward").count(), 4)

@@ -20,6 +20,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
 from .background_stt import BACKGROUND_STT
+from .bots_runtime import bots_feature_enabled, discover_bots, maybe_reply_to_bot_dm
 from .rf_gateway import RF_GATEWAY, SWARM_NACK_CACHE
 from .identity_v3 import (
     DeviceCert,
@@ -33,6 +34,7 @@ from .identity_v3 import (
 )
 from .models import (
     AuthChallenge,
+    ChannelBotBinding,
     Crew,
     CrewInvite,
     CrewMembership,
@@ -221,6 +223,7 @@ def healthz_view(_request: HttpRequest) -> JsonResponse:
                 "framesReplayed": SWARM_NACK_CACHE.frames_replayed,
             },
             "rfGateway": RF_GATEWAY.status_dict(),
+            "botsEnabled": bots_feature_enabled(),
             **stats,
         }
     )
@@ -1769,4 +1772,138 @@ def dm_messages_view(request: HttpRequest, peer_handle: str) -> JsonResponse:
         is_detached=is_detached,
         bridged_by=str(body.get("bridgedBy") or handle).strip()[:64] if is_detached else "",
     )
-    return JsonResponse({"ok": True, "duplicate": False, "message": dm.to_dict()})
+
+    lat_val = body.get("lat")
+    lon_val = body.get("lon")
+    bot_reply = maybe_reply_to_bot_dm(
+        peer_handle=peer,
+        sender_handle=handle,
+        sender_user=user,
+        text=msg_body,
+        crew_slug=(str(body.get("crewSlug") or "").strip().lower() or None),
+        lat=float(lat_val) if lat_val is not None else None,
+        lon=float(lon_val) if lon_val is not None else None,
+    )
+    resp_payload = {"ok": True, "duplicate": False, "message": dm.to_dict()}
+    if bot_reply is not None:
+        resp_payload["botReply"] = bot_reply.to_dict()
+    return JsonResponse(resp_payload)
+
+
+@require_http_methods(["GET"])
+def bots_catalog_view(request: HttpRequest) -> JsonResponse:
+    """List discovered django-ergo bots available on this Yodel Base server."""
+    bots = discover_bots()
+    return JsonResponse(
+        {
+            "ok": True,
+            "botsEnabled": bots_feature_enabled(),
+            "bots": [b.to_dict() for b in bots.values()],
+        }
+    )
+
+
+@csrf_exempt
+@require_http_methods(["GET", "POST"])
+def crew_bots_view(request: HttpRequest, slug: str) -> JsonResponse:
+    """
+    List bots bound to a crew (`GET`, members) or invite/configure a django-ergo bot on a crew
+    (`POST`, Crew Owner / Admin / Server Owner only). Defaults to `triggerMode=DM_ONLY`.
+    """
+    user, ident, handle = _resolve_actor(request)
+    if (user is None and ident is None) or not handle:
+        return JsonResponse({"error": "Authentication required"}, status=401)
+    crew = Crew.objects.select_related("owner").filter(slug=slug).first()
+    if crew is None:
+        return JsonResponse({"error": "Crew not found"}, status=404)
+
+    actor_role = _actor_crew_role(_get_server_cfg(), crew, user, ident, handle)
+    is_admin = actor_role in (CrewMembership.ROLE_OWNER, CrewMembership.ROLE_ADMIN)
+    is_member = is_admin or crew.is_public or actor_role is not None
+
+    if request.method == "GET":
+        if not is_member:
+            return JsonResponse({"error": "Forbidden"}, status=403)
+        bindings = ChannelBotBinding.objects.filter(crew=crew)
+        return JsonResponse(
+            {
+                "ok": True,
+                "crewSlug": crew.slug,
+                "botsEnabled": bots_feature_enabled(),
+                "bindings": [b.to_dict() for b in bindings],
+            }
+        )
+
+    if not is_admin:
+        return JsonResponse({"error": "Only crew owner or admin may configure crew bots"}, status=403)
+
+    try:
+        body = json.loads(request.body.decode("utf-8") or "{}")
+    except json.JSONDecodeError:
+        return JsonResponse({"error": "Invalid JSON"}, status=400)
+
+    bot_name = str(body.get("botName") or "").strip().lower().lstrip("@")
+    bots = discover_bots()
+    if not bot_name or bot_name not in bots:
+        return JsonResponse(
+            {"error": f"Unknown bot '{bot_name}'. Available: {', '.join(sorted(bots.keys()))}"},
+            status=400,
+        )
+    bot_def = bots[bot_name]
+
+    valid_triggers = {c[0] for c in ChannelBotBinding.TRIGGER_CHOICES}
+    valid_replies = {c[0] for c in ChannelBotBinding.REPLY_CHOICES}
+    trigger_raw = str(body.get("triggerMode") or bot_def.default_trigger).strip().upper()
+    reply_raw = str(body.get("replyMode") or bot_def.default_reply).strip().upper()
+    trigger_mode = trigger_raw if trigger_raw in valid_triggers else ChannelBotBinding.TRIGGER_DM_ONLY
+    reply_mode = reply_raw if reply_raw in valid_replies else ChannelBotBinding.REPLY_CAPTION_ONLY
+
+    allowed_rooms = body.get("allowedRooms")
+    if allowed_rooms is None:
+        clean_rooms: list[int] = []
+    elif isinstance(allowed_rooms, list):
+        try:
+            clean_rooms = sorted({int(r) for r in allowed_rooms})
+        except (TypeError, ValueError):
+            return JsonResponse({"error": "allowedRooms must be integers"}, status=400)
+    else:
+        return JsonResponse({"error": "allowedRooms must be a list"}, status=400)
+
+    binding, created = ChannelBotBinding.objects.update_or_create(
+        crew=crew,
+        bot_name=bot_name,
+        defaults={
+            "display_name": str(body.get("displayName") or bot_def.display_name).strip()[:64],
+            "trigger_mode": trigger_mode,
+            "reply_mode": reply_mode,
+            "wake_phrase": str(body.get("wakePhrase") or f"Hey {bot_def.display_name}").strip()[:64],
+            "allowed_rooms_json": clean_rooms,
+            "can_drop_pins": bool(body.get("canDropPins", bot_def.default_can_drop_pins)),
+            "can_tx_channel": bool(body.get("canTxChannel", bot_def.default_can_tx_channel)),
+            "can_tx_lora": bool(body.get("canTxLora", False)),
+            "enabled": bool(body.get("enabled", True)),
+            "config_json": body.get("config") if isinstance(body.get("config"), dict) else {},
+            "added_by": user,
+        },
+    )
+    return JsonResponse({"ok": True, "created": created, "binding": binding.to_dict()})
+
+
+@csrf_exempt
+@require_http_methods(["DELETE"])
+def crew_bot_delete_view(request: HttpRequest, slug: str, bot_name: str) -> JsonResponse:
+    """Remove a django-ergo bot binding from a crew (Crew Owner / Admin / Server Owner only)."""
+    user, ident, handle = _resolve_actor(request)
+    if (user is None and ident is None) or not handle:
+        return JsonResponse({"error": "Authentication required"}, status=401)
+    crew = Crew.objects.select_related("owner").filter(slug=slug).first()
+    if crew is None:
+        return JsonResponse({"error": "Crew not found"}, status=404)
+    actor_role = _actor_crew_role(_get_server_cfg(), crew, user, ident, handle)
+    if actor_role not in (CrewMembership.ROLE_OWNER, CrewMembership.ROLE_ADMIN):
+        return JsonResponse({"error": "Only crew owner or admin may remove crew bots"}, status=403)
+    clean_bot = bot_name.strip().lower().lstrip("@")
+    deleted, _ = ChannelBotBinding.objects.filter(crew=crew, bot_name=clean_bot).delete()
+    if not deleted:
+        return JsonResponse({"error": "Bot binding not found"}, status=404)
+    return JsonResponse({"ok": True, "removed": clean_bot})

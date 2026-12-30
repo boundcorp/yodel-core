@@ -407,3 +407,83 @@ class DirectMessage(models.Model):
             "detachedDelayMs": max(0, self.synced_at_ms - self.sent_at_ms),
             "bridgedBy": self.bridged_by or None,
         }
+
+
+class ChannelBotBinding(models.Model):
+    """
+    Explicit opt-in binding of a django-ergo bot (e.g. @scout, @ergo) to a Yodel Crew.
+    Defaults to DM_ONLY so personal queries ('weather', 'where is Dad', 'what did I miss')
+    stay in private 1:1 DMs without clogging shared radio channels.
+    """
+
+    TRIGGER_DM_ONLY = "DM_ONLY"
+    TRIGGER_WAKE_MENTION = "WAKE_MENTION"
+    TRIGGER_DEDICATED_ROOM = "DEDICATED_ROOM"
+    TRIGGER_PASSIVE_WATCH = "PASSIVE_WATCH"
+    TRIGGER_CHOICES = [
+        (TRIGGER_DM_ONLY, "1:1 DM Only (Passive Crew Context)"),
+        (TRIGGER_WAKE_MENTION, "Channel Wake / Mention"),
+        (TRIGGER_DEDICATED_ROOM, "Dedicated Bot Room"),
+        (TRIGGER_PASSIVE_WATCH, "Passive Watch & Scheduled Alerts"),
+    ]
+
+    REPLY_VOICE_AND_CAPTION = "VOICE_AND_CAPTION"
+    REPLY_CAPTION_ONLY = "CAPTION_ONLY"
+    REPLY_SILENT = "SILENT"
+    REPLY_CHOICES = [
+        (REPLY_VOICE_AND_CAPTION, "Short Voice + Caption"),
+        (REPLY_CAPTION_ONLY, "Caption & Pins Only"),
+        (REPLY_SILENT, "Silent Logging Only"),
+    ]
+
+    crew = models.ForeignKey(Crew, on_delete=models.CASCADE, related_name="bot_bindings")
+    bot_name = models.CharField(max_length=32, db_index=True)
+    display_name = models.CharField(max_length=64, default="Yodel Bot")
+    trigger_mode = models.CharField(max_length=24, choices=TRIGGER_CHOICES, default=TRIGGER_DM_ONLY)
+    reply_mode = models.CharField(max_length=24, choices=REPLY_CHOICES, default=REPLY_CAPTION_ONLY)
+    wake_phrase = models.CharField(max_length=64, blank=True, default="")
+    allowed_rooms_json = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="Empty list = read context from all rooms in this crew; non-empty = restricted room IDs.",
+    )
+    can_drop_pins = models.BooleanField(default=False)
+    can_tx_channel = models.BooleanField(default=False)
+    can_tx_lora = models.BooleanField(default=False)
+    enabled = models.BooleanField(default=True)
+    config_json = models.JSONField(default=dict, blank=True)
+    added_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="added_yodel_bot_bindings",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["crew", "bot_name"]
+        unique_together = [("crew", "bot_name")]
+
+    def to_dict(self) -> dict:
+        return {
+            "id": self.id,
+            "crewSlug": self.crew.slug,
+            "botName": self.bot_name,
+            "handle": f"@{self.bot_name}",
+            "displayName": self.display_name,
+            "triggerMode": self.trigger_mode,
+            "replyMode": self.reply_mode,
+            "wakePhrase": self.wake_phrase or f"Hey {self.bot_name.title()}",
+            "allowedRooms": list(self.allowed_rooms_json or []),
+            "canDropPins": self.can_drop_pins,
+            "canTxChannel": self.can_tx_channel,
+            "canTxLora": self.can_tx_lora,
+            "enabled": self.enabled,
+            "config": dict(self.config_json or {}),
+        }
+
+    def __str__(self) -> str:
+        state = "ON" if self.enabled else "OFF"
+        return f"@{self.bot_name} -> {self.crew.slug} [{self.trigger_mode}/{state}]"

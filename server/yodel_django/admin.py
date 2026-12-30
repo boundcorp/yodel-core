@@ -1,5 +1,6 @@
 from django.contrib import admin
 from .models import (
+    ChannelBotBinding,
     Crew,
     CrewInvite,
     CrewMembership,
@@ -70,3 +71,10 @@ class EnrollmentTokenAdmin(admin.ModelAdmin):
     list_display = ("django_user", "label", "used", "expires_at", "bound_user_pub_hex", "created_at")
     list_filter = ("used",)
     search_fields = ("django_user__username", "label", "bound_user_pub_hex")
+
+
+@admin.register(ChannelBotBinding)
+class ChannelBotBindingAdmin(admin.ModelAdmin):
+    list_display = ("crew", "bot_name", "trigger_mode", "reply_mode", "can_drop_pins", "can_tx_channel", "enabled", "updated_at")
+    list_filter = ("enabled", "trigger_mode", "reply_mode", "crew")
+    search_fields = ("bot_name", "display_name", "crew__slug")
