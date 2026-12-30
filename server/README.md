@@ -48,6 +48,6 @@ Every Yodel Base server runs its own sovereign Django database and picks one of 
   - **Opt-In Background STT & Swarm NACK Cache:** Strictly blind by default; Crew Owner explicitly invites the server's `🤖 BOT_STT` key into the signed MLS-lite Crew Roster to enable offline `faster-whisper` transcription and missing-frame ARQ repair.
   - **USB-CDC T1000-E RF-IP Gateway:** Loop-safe `YRX2` / `YTX10` + CRC-8 serial bridge linking LoRa crews to IP clients (`YODEL_RF_GATEWAY_PORT`).
 - **Planned:**
-  - Self-hosted **LiveKit** WebRTC sidecar for multi-talker browser rooms + **Crew AI Bots** (configurable rooms, wake phrase, last-`X` context window).
+  - **Native `wss://` Voice + `django-ergo` Crew Bots:** Unified `wss://` binary Opus transport (LiveKit/WebRTC sidecar deprecated — our native `wss://` Wire v2/v3 implementation covers mobile + browser cleanly) with `@scout` / `@ergo` DM & channel bots, pluggable LLM tools, and fast server STT.
 
 See [../docs/auth-v2-and-topology.md](../docs/auth-v2-and-topology.md) and [../docs/yodel-base-and-bench.md](../docs/yodel-base-and-bench.md) for the full specs.

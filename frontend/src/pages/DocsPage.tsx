@@ -611,16 +611,18 @@ pio run -e t1000e -e t1000e_relay
               </div>
               <div className="rounded-xl border border-[var(--yodel-border)] bg-[var(--yodel-surface)] p-4">
                 <div className="font-mono text-[10px] font-black tracking-widest text-[var(--yodel-repaired)] uppercase">
-                  Roadmap · WebRTC &amp; Crew Bots
+                  Crew Bots &amp; Native WSS Voice
                 </div>
                 <ul className="mt-2 space-y-1.5 text-xs leading-relaxed text-[var(--yodel-text-secondary)]">
                   <li>
-                    • Self-hosted <strong>LiveKit</strong> WebRTC sidecar (listen-only default,
-                    PTT-gated <code className={CODE_CLS}>can_tx_lora</code> RBAC + bridge VAD)
+                    • Unified native <code className={CODE_CLS}>wss://</code> Opus voice + ARQ
+                    transport (no WebRTC/LiveKit sidecar needed — single wire protocol across RF,
+                    mobile &amp; browser)
                   </li>
                   <li>
-                    • <code className={CODE_CLS}>django-ergo</code> per-room bots with pluggable LLM
-                    endpoints, custom wake phrases &amp; tunable auto-summarization
+                    • <code className={CODE_CLS}>django-ergo</code> crew bots (<code className={CODE_CLS}>@scout</code>{' '}
+                    &amp; <code className={CODE_CLS}>@ergo</code>) over 1:1 DMs and hosted channels
+                    with pluggable LLM tools &amp; auto-summarization
                   </li>
                 </ul>
               </div>

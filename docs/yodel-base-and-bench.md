@@ -46,7 +46,7 @@ Shipped as a containerized **Django 5 + Uvicorn ASGI** server (`server/Dockerfil
                          ▼                         ▼                         ▼
              [wss:// Blind Broker &       [Web Console (LIVE/IDLE/OFF,   [Opt-In 🤖 BOT_STT
               Swarm NACK Cache]            Setup Wizard & Enroll QR)]     (faster-whisper) &
-              (Auth v2: OPEN_KEYPAIR /     (Django Auth or Ed25519        Phase 2 LiveKit /
+              (Auth v2: OPEN_KEYPAIR /     (Django Auth or Ed25519        Fast STT +
                LOCAL_ACCOUNTS /             Phone QR Pairing)             django-ergo Bots]
                CLOUD_FEDERATED)
 ```

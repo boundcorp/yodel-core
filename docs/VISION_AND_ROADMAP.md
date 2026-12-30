@@ -59,6 +59,6 @@
 3. **Pebble `.pbw` Live Watch Verification:** Sideload `pebble/` watchapp onto Core Devices Pebble and verify `Select` hold PTT, Long-Down mute, live captions, and Rally Pin double-pulse vibration.
 
 ### P2 — Phase 2 Server Extensions & Custom Hardware Venture
-1. **LiveKit WebRTC Sidecar & `django-ergo` Room Bots (`server/`):** Add optional LiveKit WebRTC voice bridge (listen-only spectators by default, `can_tx_lora` RBAC, PTT-gated + VAD bridge) and pluggable `django-ergo` per-room AI assistants with custom wake phrases and auto-summarization.
+1. **Full `django-ergo` LLM Bots over Native `wss://` (`server/`):** Expand `@scout` & `@ergo` DM and per-channel AI assistants with pluggable LLM tools, TTS voice replies, and auto-summarization over our native `wss://` Wire v2/v3 broker *(earlier LiveKit/WebRTC sidecar plans deprecated — native `wss://` covers mobile & browser cleanly without WebRTC complexity)*.
 2. **Yodel Cloud SaaS Recovery Vault & Federated Trunks (`boundcorp/yodel`):** Optional client-encrypted key/crew recovery backup and server-to-server federated crew trunks.
 3. **Yodel Pod Rev 0 Bench Prototype:** `Nordic nRF5340 Audio DK` + `Semtech LR1121` (915 MHz LoRa + 2.4 GHz FLRC) + harvested 40 mm speaker & boom-mic harness.
