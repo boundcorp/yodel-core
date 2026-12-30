@@ -32,8 +32,16 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple
 
-import numpy as np
-from aiohttp import WSMsgType, web
+try:
+    import numpy as np
+except ImportError:
+    np = None  # type: ignore[assignment]
+
+try:
+    from aiohttp import WSMsgType, web
+except ImportError:
+    WSMsgType = None  # type: ignore[assignment]
+    web = None  # type: ignore[assignment]
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 PROTO_VERSION = 2
@@ -195,7 +203,7 @@ class LocalSttEngine:
             return self._model
 
     def transcribe_pcm48k(self, pcm_bytes: bytes) -> Optional[dict]:
-        if len(pcm_bytes) < 2880 * 2 * 3:
+        if np is None or len(pcm_bytes) < 2880 * 2 * 3:
             return None
         model = self._ensure_loaded()
         if model is None:
