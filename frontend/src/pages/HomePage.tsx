@@ -172,25 +172,25 @@ export function HomePage({ daylight }: { daylight: boolean }) {
                 alt={scene.alt}
                 className="absolute inset-0 h-full w-full object-cover object-[70%_35%] transition-all duration-[1200ms] ease-out"
                 style={{
-                  opacity: isActive ? 0.72 : 0,
+                  opacity: isActive ? 0.9 : 0,
                   transform: isActive ? 'scale(1.03)' : 'scale(1.0)',
                 }}
               />
             );
           })}
-          {/* Directional legibility scrim: strong dark left + bottom floor so headlines & cards stay crisp */}
+          {/* Directional legibility scrim: balanced dark left + bottom floor while letting the photo shine */}
           <div
             className="absolute inset-0"
             style={{
               background:
-                'linear-gradient(95deg, rgba(11,16,22,0.92) 0%, rgba(11,16,22,0.70) 44%, rgba(11,16,22,0.22) 100%)',
+                'linear-gradient(95deg, rgba(11,16,22,0.82) 0%, rgba(11,16,22,0.52) 42%, rgba(11,16,22,0.08) 100%)',
             }}
           />
           <div
             className="absolute inset-0"
             style={{
               background:
-                'linear-gradient(180deg, rgba(11,16,22,0.16) 0%, rgba(11,16,22,0.40) 55%, rgba(11,16,22,0.94) 100%)',
+                'linear-gradient(180deg, rgba(11,16,22,0.08) 0%, rgba(11,16,22,0.22) 55%, rgba(11,16,22,0.88) 100%)',
             }}
           />
         </div>
