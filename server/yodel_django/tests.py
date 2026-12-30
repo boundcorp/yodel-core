@@ -1086,3 +1086,260 @@ class AuthV2ServerModesTests(TestCase):
         self.assertIn("swarmCache", data)
         self.assertIn("opus", data)
         self.assertIn("stt", data)
+
+
+class OnlineCrewsRbacFederationAndNetsplitTests(TestCase):
+    """Tests for Online vs Off-Grid Crew RBAC, Discord-style Invites, Cloud Federation & Detached Netsplit Sync."""
+
+    def test_online_crew_rbac_members_and_discord_style_invites(self):
+        from django.contrib.auth import get_user_model
+        from yodel_django.models import Crew, CrewMembership, ServerConfig
+
+        User = get_user_model()
+        owner = User.objects.create_superuser("leeward", "l@example.com", "strong-pass-123")
+        teammate = User.objects.create_user("maya", "m@example.com", "maya-pass-123")
+        outsider = User.objects.create_user("stranger", "s@example.com", "stranger-pass-123")
+        ServerConfig.objects.create(name="Bound Corp", owner=owner, auth_mode="CLOUD_FEDERATED")
+        crew = Crew.objects.create(slug="bound-corp", name="Bound Corp", crew_type=Crew.CREW_TYPE_ONLINE, owner=owner, is_public=False)
+        CrewMembership.objects.create(crew=crew, user=owner, handle="leeward", role=CrewMembership.ROLE_OWNER)
+
+        # Outsider cannot mint invites
+        c_out = Client()
+        c_out.force_login(outsider)
+        self.assertEqual(c_out.post("/api/crews/bound-corp/invites", data="{}", content_type="application/json").status_code, 403)
+
+        # Owner mints a single-use MEMBER invite
+        c_own = Client()
+        c_own.force_login(owner)
+        r_inv = c_own.post(
+            "/api/crews/bound-corp/invites",
+            data=json.dumps({"role": "MEMBER", "maxUses": 1, "label": "Team Invite"}),
+            content_type="application/json",
+        )
+        self.assertEqual(r_inv.status_code, 200)
+        inv = r_inv.json()
+        self.assertIn("yodel://invite/v1?", inv["inviteUri"])
+
+        # Teammate redeems invite -> becomes MEMBER & gets Online Crew config
+        c_maya = Client()
+        c_maya.force_login(teammate)
+        r_join = c_maya.post(f"/api/invites/{inv['code']}/join", data="{}", content_type="application/json")
+        self.assertEqual(r_join.status_code, 200)
+        joined = r_join.json()["crew"]
+        self.assertEqual(joined["slug"], "bound-corp")
+        self.assertEqual(joined["crewType"], "ONLINE")
+        self.assertEqual(joined["role"], "MEMBER")
+
+        # Second user hits maxUses=1 -> 410 Gone
+        r_full = c_out.post(f"/api/invites/{inv['code']}/join", data="{}", content_type="application/json")
+        self.assertEqual(r_full.status_code, 410)
+
+        # Owner promotes maya -> ADMIN, then revokes a second invite
+        r_prom = c_own.post(
+            "/api/crews/bound-corp/members",
+            data=json.dumps({"handle": "maya", "role": "ADMIN"}),
+            content_type="application/json",
+        )
+        self.assertEqual(r_prom.status_code, 200)
+        self.assertEqual(r_prom.json()["role"], "ADMIN")
+
+        r_inv2 = c_maya.post("/api/crews/bound-corp/invites", data="{}", content_type="application/json")
+        self.assertEqual(r_inv2.status_code, 200)
+        code2 = r_inv2.json()["code"]
+        self.assertEqual(c_maya.post(f"/api/crews/bound-corp/invites/{code2}/revoke").status_code, 200)
+        self.assertEqual(c_out.post(f"/api/invites/{code2}/join").status_code, 404)
+
+    def test_cloud_federated_auth_verifies_device_cert_against_cloud_issuer(self):
+        from unittest.mock import patch
+        from yodel_django.models import Crew, CrewMembership, IdentityHandle, ServerConfig
+        from yodel_django.identity_v3 import DeviceCert, verify_session_token
+        from django.conf import settings as django_settings
+
+        ServerConfig.objects.create(
+            name="Bound Corp",
+            auth_mode=ServerConfig.AUTH_MODE_CLOUD_FEDERATED,
+            cloud_issuer_url="https://yodelchat.com",
+        )
+        crew = Crew.objects.create(slug="bound-corp", name="Bound Corp", crew_type=Crew.CREW_TYPE_ONLINE)
+        CrewMembership.objects.create(crew=crew, handle="leeward", role=CrewMembership.ROLE_OWNER)
+
+        root_priv = Ed25519PrivateKey.generate()
+        dev_pub = Ed25519PrivateKey.generate().public_key().public_bytes(
+            serialization.Encoding.Raw, serialization.PublicFormat.Raw
+        )
+        root_pub_hex = root_priv.public_key().public_bytes(
+            serialization.Encoding.Raw, serialization.PublicFormat.Raw
+        ).hex()
+        cert = DeviceCert.issue(root_priv, dev_pub, device_id=0x7777)
+
+        # Valid federated match from https://yodelchat.com
+        with patch("yodel_django.views._fetch_cloud_handle_record", return_value={"handle": "leeward", "userPubHex": root_pub_hex}):
+            r_ok = Client().post(
+                "/api/auth/federate",
+                data=json.dumps({"handle": "leeward", "deviceCertHex": cert.to_bytes().hex()}),
+                content_type="application/json",
+            )
+        self.assertEqual(r_ok.status_code, 200)
+        body = r_ok.json()
+        self.assertEqual(body["handle"], "leeward")
+        self.assertEqual(body["authMode"], "CLOUD_FEDERATED")
+        claims = verify_session_token(django_settings.SECRET_KEY, body["token"])
+        self.assertEqual(claims["hdl"], "leeward")
+        self.assertTrue(IdentityHandle.objects.filter(handle="leeward", user_pub_hex=root_pub_hex).exists())
+
+        # Spoofed key mismatch -> 403 KEY_COLLISION
+        other_hex = "f" * 64
+        with patch("yodel_django.views._fetch_cloud_handle_record", return_value={"handle": "leeward", "userPubHex": other_hex}):
+            r_spoof = Client().post(
+                "/api/auth/federate",
+                data=json.dumps({"handle": "leeward", "deviceCertHex": cert.to_bytes().hex()}),
+                content_type="application/json",
+            )
+        self.assertEqual(r_spoof.status_code, 403)
+
+    def test_online_crew_netsplit_sync_flags_detached_timestamps_and_deduplicates(self):
+        import time
+        from django.contrib.auth import get_user_model
+        from yodel_django.models import Crew, CrewMembership, ServerConfig
+
+        User = get_user_model()
+        owner = User.objects.create_superuser("leeward", "l@example.com", "strong-pass-123")
+        ServerConfig.objects.create(name="Bound Corp", owner=owner, auth_mode="CLOUD_FEDERATED")
+        crew = Crew.objects.create(slug="bound-corp", name="Bound Corp", crew_type=Crew.CREW_TYPE_ONLINE, owner=owner)
+        CrewMembership.objects.create(crew=crew, user=owner, handle="leeward", role=CrewMembership.ROLE_OWNER)
+
+        now_ms = int(time.time() * 1000)
+        two_hours_ago_ms = now_ms - (2 * 60 * 60 * 1000)
+
+        c = Client()
+        c.force_login(owner)
+        payload = {
+            "bridgedBy": "LEEWARD",
+            "messages": [
+                {
+                    "roomId": 101,
+                    "senderId": 0xA001,
+                    "clipId": 42,
+                    "senderCallsign": "AUDREY",
+                    "senderHandle": "audrey",
+                    "kind": "VOICE",
+                    "transcript": "Detached cluster checking in from ridge",
+                    "durationMs": 3200,
+                    "sentAtMs": two_hours_ago_ms,
+                },
+                {
+                    "roomId": 101,
+                    "senderId": 0xB002,
+                    "clipId": 43,
+                    "senderCallsign": "LEEWARD",
+                    "kind": "TEXT",
+                    "transcript": "Live online ping",
+                    "sentAtMs": now_ms - 5000,
+                },
+            ],
+        }
+        r_sync = c.post("/api/crews/bound-corp/netsplit/sync", data=json.dumps(payload), content_type="application/json")
+        self.assertEqual(r_sync.status_code, 200)
+        res = r_sync.json()
+        self.assertEqual(res["accepted"], 2)
+        self.assertEqual(res["duplicates"], 0)
+        self.assertEqual(res["detachedCount"], 1)
+
+        # Replay same batch -> cleanly deduplicated
+        r_dup = c.post("/api/crews/bound-corp/netsplit/sync", data=json.dumps(payload), content_type="application/json")
+        self.assertEqual(r_dup.status_code, 200)
+        self.assertEqual(r_dup.json()["accepted"], 0)
+        self.assertEqual(r_dup.json()["duplicates"], 2)
+
+        # History endpoint exposes detached flag, bridgedBy, original sentAtMs & syncedAtMs
+        r_hist = c.get("/api/crews/bound-corp/messages")
+        self.assertEqual(r_hist.status_code, 200)
+        hist = r_hist.json()
+        self.assertEqual(hist["detachedTotal"], 1)
+        by_clip = {m["clipId"]: m for m in hist["messages"]}
+        self.assertTrue(by_clip[42]["isDetached"])
+        self.assertEqual(by_clip[42]["bridgedBy"], "LEEWARD")
+        self.assertEqual(by_clip[42]["sentAtMs"], two_hours_ago_ms)
+        self.assertGreaterEqual(by_clip[42]["detachedDelayMs"], 7_000_000)
+        self.assertFalse(by_clip[43]["isDetached"])
+
+    def test_tx_grant_rbac_channel_acl_and_listen_only_enforcement(self):
+        from django.contrib.auth import get_user_model
+        from yodel_django.models import Crew, CrewMembership, ServerConfig
+
+        User = get_user_model()
+        owner = User.objects.create_superuser("leeward", "l@example.com", "strong-pass-123")
+        listener = User.objects.create_user("spectator", "sp@example.com", "spec-pass-123")
+        dispatch = User.objects.create_user("dispatcher", "dp@example.com", "disp-pass-123")
+        ServerConfig.objects.create(name="Bound Corp", owner=owner, auth_mode="CLOUD_FEDERATED")
+        crew = Crew.objects.create(slug="bound-corp", name="Bound Corp", owner=owner, require_tx_grant=True)
+        CrewMembership.objects.create(crew=crew, user=owner, handle="leeward", role=CrewMembership.ROLE_OWNER)
+        CrewMembership.objects.create(crew=crew, user=listener, handle="spectator", role=CrewMembership.ROLE_MEMBER, can_tx=False)
+        CrewMembership.objects.create(
+            crew=crew, user=dispatch, handle="dispatcher", role=CrewMembership.ROLE_MEMBER, can_tx=True, allowed_rooms_json=[101]
+        )
+
+        # Listen-only spectator is blocked from minting a TxGrant
+        c_spec = Client()
+        c_spec.force_login(listener)
+        r_deny = c_spec.post("/api/crews/bound-corp/tx-grant", data=json.dumps({"roomId": 101}), content_type="application/json")
+        self.assertEqual(r_deny.status_code, 403)
+
+        # Dispatcher permitted on room 101, blocked on restricted room 102
+        c_disp = Client()
+        c_disp.force_login(dispatch)
+        r_ok = c_disp.post("/api/crews/bound-corp/tx-grant", data=json.dumps({"roomId": 101, "ttlSec": 300}), content_type="application/json")
+        self.assertEqual(r_ok.status_code, 200)
+        grant = r_ok.json()
+        self.assertIn(".", grant["txGrant"])
+        self.assertEqual(grant["expiresInSec"], 300)
+        self.assertTrue(grant["claims"]["canTx"])
+        r_room_deny = c_disp.post("/api/crews/bound-corp/tx-grant", data=json.dumps({"roomId": 102}), content_type="application/json")
+        self.assertEqual(r_room_deny.status_code, 403)
+
+    def test_direct_messages_with_detached_netsplit_timestamps_and_dedup(self):
+        import time
+        from django.contrib.auth import get_user_model
+
+        User = get_user_model()
+        lee = User.objects.create_user("leeward", "l@example.com", "lee-pass-123")
+        maya = User.objects.create_user("maya", "m@example.com", "maya-pass-123")
+
+        now_ms = int(time.time() * 1000)
+        old_ms = now_ms - (90 * 60 * 1000)
+
+        c_lee = Client()
+        c_lee.force_login(lee)
+        r_send = c_lee.post(
+            "/api/dms/maya/messages",
+            data=json.dumps({
+                "clientMsgId": "dm-offline-1",
+                "kind": "TEXT",
+                "body": "Meet at trailhead when you get signal",
+                "sentAtMs": old_ms,
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(r_send.status_code, 200)
+        msg = r_send.json()["message"]
+        self.assertTrue(msg["isDetached"])
+        self.assertEqual(msg["sentAtMs"], old_ms)
+        self.assertEqual(msg["threadKey"], "leeward:maya")
+
+        # Duplicate clientMsgId deduplicates cleanly
+        r_dup = c_lee.post(
+            "/api/dms/maya/messages",
+            data=json.dumps({"clientMsgId": "dm-offline-1", "body": "Meet at trailhead when you get signal", "sentAtMs": old_ms}),
+            content_type="application/json",
+        )
+        self.assertEqual(r_dup.status_code, 200)
+        self.assertTrue(r_dup.json()["duplicate"])
+
+        # Recipient sees thread in /api/dms and message in /api/dms/leeward/messages
+        c_maya = Client()
+        c_maya.force_login(maya)
+        r_threads = c_maya.get("/api/dms")
+        self.assertEqual(r_threads.status_code, 200)
+        self.assertEqual(len(r_threads.json()["threads"]), 1)
+        self.assertEqual(r_threads.json()["threads"][0]["peerHandle"], "leeward")
+        self.assertEqual(r_threads.json()["threads"][0]["detachedCount"], 1)

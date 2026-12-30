@@ -31,7 +31,7 @@ class ServerConfig(models.Model):
     cloud_issuer_url = models.CharField(
         max_length=255,
         blank=True,
-        default="https://cloud.yodelchat.com",
+        default="https://yodelchat.com",
         help_text="Trusted Yodel Cloud issuer URL when auth_mode=CLOUD_FEDERATED.",
     )
     require_browser_auth = models.BooleanField(default=True)
@@ -50,10 +50,23 @@ class ServerConfig(models.Model):
 
 
 class Crew(models.Model):
-    """Top-level Crew hosted on this Yodel Base server with an explicit owner & Private/Public visibility."""
+    """Top-level Crew hosted on this Yodel Base server with an explicit owner, type (OFF_GRID vs ONLINE) & visibility."""
+
+    CREW_TYPE_OFF_GRID = "OFF_GRID"
+    CREW_TYPE_ONLINE = "ONLINE"
+    CREW_TYPE_CHOICES = [
+        (CREW_TYPE_ONLINE, "Online Crew (Server-Managed Auth, RBAC & Netsplit Sync)"),
+        (CREW_TYPE_OFF_GRID, "Off-Grid Crew (Key-Only RF/QR)"),
+    ]
 
     slug = models.SlugField(max_length=48, unique=True)
     name = models.CharField(max_length=64)
+    crew_type = models.CharField(
+        max_length=16,
+        choices=CREW_TYPE_CHOICES,
+        default=CREW_TYPE_ONLINE,
+        help_text="ONLINE crews use server RBAC, invites & netsplit sync; OFF_GRID crews use shared keys only.",
+    )
     owner = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -70,6 +83,10 @@ class Crew(models.Model):
     is_public = models.BooleanField(
         default=False,
         help_text="Private by default (crew-only). When enabled, all channels in this crew are publicly listed on this server.",
+    )
+    require_tx_grant = models.BooleanField(
+        default=False,
+        help_text="When enabled, transmitting requires an active can_tx RBAC check & short-lived signed TxGrant lease.",
     )
     rooms_json = models.JSONField(default=list)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -191,3 +208,202 @@ class EnrollmentToken(models.Model):
     def __str__(self) -> str:
         state = "USED" if self.used else "ACTIVE"
         return f"Enroll({self.django_user.username}) [{state}]"
+
+
+class CrewMembership(models.Model):
+    """Discord-style server-managed RBAC membership for Online Crews (supports local & Cloud-federated identities)."""
+
+    ROLE_OWNER = "OWNER"
+    ROLE_ADMIN = "ADMIN"
+    ROLE_MEMBER = "MEMBER"
+    ROLE_CHOICES = [
+        (ROLE_OWNER, "Crew Owner"),
+        (ROLE_ADMIN, "Admin / Moderator"),
+        (ROLE_MEMBER, "Member"),
+    ]
+
+    crew = models.ForeignKey(Crew, on_delete=models.CASCADE, related_name="memberships")
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="crew_memberships",
+    )
+    handle = models.CharField(max_length=32, blank=True, default="", db_index=True)
+    user_pub_hex = models.CharField(max_length=64, blank=True, default="", db_index=True)
+    role = models.CharField(max_length=16, choices=ROLE_CHOICES, default=ROLE_MEMBER)
+    can_tx = models.BooleanField(
+        default=True,
+        help_text="When False, member is listen-only (spectator / stage listener) and blocked from TX grants.",
+    )
+    allowed_rooms_json = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="Empty list = access to all rooms in crew; non-empty = explicit list of permitted room IDs.",
+    )
+    invited_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="issued_crew_memberships",
+    )
+    joined_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["crew", "role", "joined_at"]
+
+    def __str__(self) -> str:
+        who = f"@{self.handle}" if self.handle else (self.user.username if self.user else self.user_pub_hex[:8])
+        return f"{self.crew.slug}: {who} [{self.role}]"
+
+
+class CrewInvite(models.Model):
+    """Server-managed revocable & expiring invite code for Online Crews (Discord-style RBAC)."""
+
+    code = models.CharField(max_length=32, unique=True, db_index=True)
+    crew = models.ForeignKey(Crew, on_delete=models.CASCADE, related_name="invites")
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="created_crew_invites",
+    )
+    role = models.CharField(
+        max_length=16,
+        choices=CrewMembership.ROLE_CHOICES,
+        default=CrewMembership.ROLE_MEMBER,
+    )
+    label = models.CharField(max_length=64, blank=True, default="")
+    max_uses = models.PositiveIntegerField(default=0, help_text="0 = unlimited uses until revoked/expired.")
+    uses = models.PositiveIntegerField(default=0)
+    expires_at = models.DateTimeField(null=True, blank=True)
+    revoked = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self) -> str:
+        return f"Invite({self.code} -> {self.crew.slug}, uses={self.uses}/{self.max_uses or '∞'})"
+
+
+class CrewMessageRecord(models.Model):
+    """
+    Persistent message & netsplit reconciliation record for Online Crews.
+    Preserves both original send time (`sent_at_ms`) and server sync time (`synced_at_ms`)
+    so detached RF clusters merge visibly with `DETACHED · Sent X -> Synced Y` provenance.
+    """
+
+    KIND_VOICE = "VOICE"
+    KIND_TEXT = "TEXT"
+    KIND_PIN = "PIN"
+    KIND_CHOICES = [
+        (KIND_VOICE, "Voice Clip"),
+        (KIND_TEXT, "Text Message"),
+        (KIND_PIN, "Rally Pin"),
+    ]
+
+    crew = models.ForeignKey(Crew, on_delete=models.CASCADE, related_name="messages")
+    room_id = models.PositiveIntegerField(default=101)
+    sender_id = models.PositiveIntegerField(default=0)
+    clip_id = models.PositiveIntegerField(default=0)
+    sender_callsign = models.CharField(max_length=32, default="CREW")
+    sender_handle = models.CharField(max_length=32, blank=True, default="")
+    kind = models.CharField(max_length=12, choices=KIND_CHOICES, default=KIND_VOICE)
+    transcript = models.TextField(blank=True, default="")
+    duration_ms = models.PositiveIntegerField(default=0)
+    lat = models.FloatField(null=True, blank=True)
+    lon = models.FloatField(null=True, blank=True)
+    pin_label = models.CharField(max_length=64, blank=True, default="")
+    wire_b64 = models.TextField(blank=True, default="")
+    sent_at_ms = models.BigIntegerField(db_index=True)
+    synced_at_ms = models.BigIntegerField(db_index=True)
+    is_detached = models.BooleanField(default=False, db_index=True)
+    bridged_by = models.CharField(max_length=64, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-sent_at_ms"]
+        unique_together = [("crew", "room_id", "sender_id", "clip_id")]
+
+    def to_dict(self) -> dict:
+        return {
+            "id": self.id,
+            "crewSlug": self.crew.slug,
+            "roomId": self.room_id,
+            "senderId": self.sender_id,
+            "clipId": self.clip_id,
+            "senderCallsign": self.sender_callsign,
+            "senderHandle": self.sender_handle or None,
+            "kind": self.kind,
+            "transcript": self.transcript,
+            "durationMs": self.duration_ms,
+            "lat": self.lat,
+            "lon": self.lon,
+            "pinLabel": self.pin_label or None,
+            "sentAtMs": self.sent_at_ms,
+            "syncedAtMs": self.synced_at_ms,
+            "isDetached": self.is_detached,
+            "detachedDelayMs": max(0, self.synced_at_ms - self.sent_at_ms),
+            "bridgedBy": self.bridged_by or None,
+        }
+
+
+class DirectMessage(models.Model):
+    """
+    1:1 Direct Message (DM) between two authenticated handles, with first-class Detached Netsplit timestamps.
+    """
+
+    KIND_VOICE = "VOICE"
+    KIND_TEXT = "TEXT"
+    KIND_PIN = "PIN"
+    KIND_CHOICES = [
+        (KIND_VOICE, "Voice DM"),
+        (KIND_TEXT, "Text DM"),
+        (KIND_PIN, "Location Pin DM"),
+    ]
+
+    thread_key = models.CharField(max_length=80, db_index=True)
+    sender_handle = models.CharField(max_length=32, db_index=True)
+    recipient_handle = models.CharField(max_length=32, db_index=True)
+    sender_callsign = models.CharField(max_length=32, default="USER")
+    client_msg_id = models.CharField(max_length=64, blank=True, default="", db_index=True)
+    kind = models.CharField(max_length=12, choices=KIND_CHOICES, default=KIND_TEXT)
+    body = models.TextField(blank=True, default="")
+    duration_ms = models.PositiveIntegerField(default=0)
+    wire_b64 = models.TextField(blank=True, default="")
+    sent_at_ms = models.BigIntegerField(db_index=True)
+    synced_at_ms = models.BigIntegerField(db_index=True)
+    is_detached = models.BooleanField(default=False, db_index=True)
+    bridged_by = models.CharField(max_length=64, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-sent_at_ms"]
+
+    @staticmethod
+    def make_thread_key(handle_a: str, handle_b: str) -> str:
+        a = handle_a.strip().lower().lstrip("@")
+        b = handle_b.strip().lower().lstrip("@")
+        return ":".join(sorted([a, b]))
+
+    def to_dict(self) -> dict:
+        return {
+            "id": self.id,
+            "threadKey": self.thread_key,
+            "senderHandle": self.sender_handle,
+            "recipientHandle": self.recipient_handle,
+            "senderCallsign": self.sender_callsign,
+            "clientMsgId": self.client_msg_id or None,
+            "kind": self.kind,
+            "body": self.body,
+            "durationMs": self.duration_ms,
+            "sentAtMs": self.sent_at_ms,
+            "syncedAtMs": self.synced_at_ms,
+            "isDetached": self.is_detached,
+            "detachedDelayMs": max(0, self.synced_at_ms - self.sent_at_ms),
+            "bridgedBy": self.bridged_by or None,
+        }

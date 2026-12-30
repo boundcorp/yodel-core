@@ -1,18 +1,56 @@
 from django.contrib import admin
-from .models import Crew, CrewRosterEpoch, EnrollmentToken, IdentityHandle, ServerConfig
+from .models import (
+    Crew,
+    CrewInvite,
+    CrewMembership,
+    CrewMessageRecord,
+    CrewRosterEpoch,
+    DirectMessage,
+    EnrollmentToken,
+    IdentityHandle,
+    ServerConfig,
+)
 
 
 @admin.register(ServerConfig)
 class ServerConfigAdmin(admin.ModelAdmin):
-    list_display = ("name", "owner", "auth_mode", "require_browser_auth", "allow_public_crews", "stt_model", "updated_at")
+    list_display = ("name", "owner", "auth_mode", "cloud_issuer_url", "require_browser_auth", "allow_public_crews", "stt_model", "updated_at")
 
 
 @admin.register(Crew)
 class CrewAdmin(admin.ModelAdmin):
-    list_display = ("name", "slug", "owner", "is_public", "updated_at")
-    list_filter = ("is_public",)
+    list_display = ("name", "slug", "crew_type", "owner", "is_public", "updated_at")
+    list_filter = ("crew_type", "is_public")
     search_fields = ("name", "slug", "owner__username")
     filter_horizontal = ("members",)
+
+
+@admin.register(CrewMembership)
+class CrewMembershipAdmin(admin.ModelAdmin):
+    list_display = ("crew", "user", "handle", "role", "can_tx", "joined_at")
+    list_filter = ("role", "can_tx", "crew")
+    search_fields = ("handle", "user__username", "user_pub_hex")
+
+
+@admin.register(DirectMessage)
+class DirectMessageAdmin(admin.ModelAdmin):
+    list_display = ("thread_key", "sender_handle", "recipient_handle", "kind", "is_detached", "sent_at_ms", "synced_at_ms")
+    list_filter = ("is_detached", "kind")
+    search_fields = ("thread_key", "sender_handle", "recipient_handle", "body")
+
+
+@admin.register(CrewInvite)
+class CrewInviteAdmin(admin.ModelAdmin):
+    list_display = ("code", "crew", "role", "uses", "max_uses", "revoked", "expires_at", "created_at")
+    list_filter = ("revoked", "role", "crew")
+    search_fields = ("code", "label", "crew__slug")
+
+
+@admin.register(CrewMessageRecord)
+class CrewMessageRecordAdmin(admin.ModelAdmin):
+    list_display = ("crew", "room_id", "sender_callsign", "kind", "is_detached", "bridged_by", "sent_at_ms", "synced_at_ms")
+    list_filter = ("is_detached", "kind", "crew")
+    search_fields = ("sender_callsign", "sender_handle", "transcript", "bridged_by")
 
 
 @admin.register(IdentityHandle)

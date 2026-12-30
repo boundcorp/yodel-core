@@ -2,6 +2,9 @@ import datetime
 import json
 import re
 import secrets
+import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -30,7 +33,11 @@ from .identity_v3 import (
 from .models import (
     AuthChallenge,
     Crew,
+    CrewInvite,
+    CrewMembership,
+    CrewMessageRecord,
     CrewRosterEpoch,
+    DirectMessage,
     EnrollmentToken,
     IdentityHandle,
     PairingSession,
@@ -192,6 +199,7 @@ def healthz_view(_request: HttpRequest) -> JsonResponse:
             "serverName": cfg.name,
             "serverOwner": cfg.owner.username if cfg.owner else None,
             "authMode": cfg.auth_mode,
+            "cloudIssuerUrl": cfg.cloud_issuer_url,
             "requireBrowserAuth": cfg.require_browser_auth,
             "publicCrews": [
                 {"slug": c["slug"], "name": c["name"], "owner": c["owner__username"]} for c in pub_crews
@@ -221,6 +229,7 @@ def onboarding_status_view(request: HttpRequest) -> JsonResponse:
             "serverName": cfg.name,
             "serverOwner": cfg.owner.username if cfg.owner else None,
             "authMode": cfg.auth_mode,
+            "cloudIssuerUrl": cfg.cloud_issuer_url,
             "requireBrowserAuth": cfg.require_browser_auth,
             "allowRegistration": cfg.allow_registration,
             "allowPublicCrews": cfg.allow_public_crews,
@@ -260,6 +269,7 @@ def server_info_view(_request: HttpRequest) -> JsonResponse:
             "serverName": cfg.name,
             "serverOwner": cfg.owner.username if cfg.owner else None,
             "authMode": cfg.auth_mode,
+            "cloudIssuerUrl": cfg.cloud_issuer_url,
             "requireBrowserAuth": cfg.require_browser_auth,
             "allowPublicCrews": cfg.allow_public_crews,
             "publicCrews": pub_crews,
@@ -298,12 +308,14 @@ def me_view(request: HttpRequest) -> JsonResponse:
             {
                 "slug": c.slug,
                 "name": c.name,
+                "crewType": c.crew_type,
                 "owner": c.owner.username if c.owner else None,
                 "isCrewOwner": is_crew_owner,
                 "canManage": is_server_owner or is_crew_owner,
                 "isPublic": c.is_public,
                 "passphrase": c.passphrase,
                 "rooms": c.rooms_list(),
+                "memberCount": c.memberships.count() or c.members.count(),
             }
         )
 
@@ -924,3 +936,755 @@ def crew_roster_view(request: HttpRequest, slug: str) -> JsonResponse:
             "sealedRecipients": len(clean_sealed),
         }
     )
+
+
+# ---------------------------------------------------------------------------
+# Online Crew RBAC, Server-Managed Invites, Cloud Federation & First-Class
+# Detached Netsplit Reconciliation
+# ---------------------------------------------------------------------------
+
+
+def _resolve_actor(request: HttpRequest):
+    """Returns (django_user | None, bearer_identity | None, handle_str)."""
+    user = request.user if request.user.is_authenticated else None
+    ident = _extract_bearer_identity(request)
+    handle = ""
+    if ident and (ident.get("hdl") or ident.get("handle")):
+        handle = str(ident.get("hdl") or ident.get("handle")).strip().lower()
+    elif user is not None:
+        handle = user.username.strip().lower()
+    if user is None and ident is not None:
+        ih = IdentityHandle.objects.select_related("django_user").filter(user_pub_hex=ident["sub"]).first()
+        if ih and ih.django_user and ih.django_user.is_active:
+            user = ih.django_user
+            if not handle:
+                handle = ih.handle
+    return user, ident, handle
+
+
+def _actor_crew_role(cfg: ServerConfig, crew: Crew, user, ident, handle: str) -> str | None:
+    if user is not None and (user.is_superuser or cfg.owner_id == user.id or crew.owner_id == user.id):
+        return CrewMembership.ROLE_OWNER
+    q = Q()
+    if user is not None:
+        q |= Q(user=user)
+    if ident and ident.get("sub"):
+        q |= Q(user_pub_hex=ident["sub"])
+    if handle:
+        q |= Q(handle=handle)
+    if q:
+        mem = CrewMembership.objects.filter(crew=crew).filter(q).first()
+        if mem:
+            return mem.role
+    if user is not None and crew.members.filter(pk=user.pk).exists():
+        return CrewMembership.ROLE_MEMBER
+    return None
+
+
+def _can_manage_crew(role: str | None) -> bool:
+    return role in (CrewMembership.ROLE_OWNER, CrewMembership.ROLE_ADMIN)
+
+
+def _fetch_cloud_handle_record(cloud_issuer_url: str, handle: str) -> dict | None:
+    """Resolve a Yodel Cloud @handle to its authoritative userEd25519 public key for CLOUD_FEDERATED servers."""
+    base = (cloud_issuer_url or "").strip().rstrip("/")
+    if not base:
+        return None
+    clean = handle.strip().lower().lstrip("@")
+    for path in (f"/api/cloud/federation/resolve/{clean}", f"/api/handles/{clean}"):
+        url = f"{base}{path}"
+        req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "YodelBase/2.0"})
+        try:
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                if resp.status == 200:
+                    data = json.loads(resp.read().decode("utf-8"))
+                    pub = str(data.get("userPubHex", "")).strip().lower()
+                    if _HEX64_RE.match(pub):
+                        return {
+                            "handle": str(data.get("handle", clean)).strip().lower(),
+                            "userPubHex": pub,
+                        }
+        except (urllib.error.URLError, TimeoutError, ValueError, json.JSONDecodeError):
+            continue
+    return None
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+def auth_federate_view(request: HttpRequest) -> JsonResponse:
+    """
+    CLOUD_FEDERATED login: verifies a user's signed Wire v3 DeviceCert against their
+    authoritative Yodel Cloud @handle (on `cfg.cloud_issuer_url`), caches the local
+    federated IdentityHandle + User, and issues a live server Bearer token.
+    """
+    cfg = _get_server_cfg()
+    if cfg.auth_mode != ServerConfig.AUTH_MODE_CLOUD_FEDERATED:
+        return JsonResponse({"error": f"Server is in {cfg.auth_mode} mode, not CLOUD_FEDERATED"}, status=400)
+    try:
+        body = json.loads(request.body.decode("utf-8") or "{}")
+    except json.JSONDecodeError:
+        return JsonResponse({"error": "Invalid JSON"}, status=400)
+
+    req_handle = str(body.get("handle", "")).strip().lower().lstrip("@")
+    cert_hex = str(body.get("deviceCertHex", "")).strip().lower()
+    if not _HANDLE_RE.match(req_handle) or not cert_hex:
+        return JsonResponse({"error": "Valid handle and deviceCertHex required"}, status=400)
+
+    try:
+        cert = DeviceCert.from_bytes(bytes.fromhex(cert_hex))
+    except ValueError:
+        cert = None
+    if cert is None or not cert.verify():
+        return JsonResponse({"error": "Invalid DeviceCert signature"}, status=400)
+
+    cloud_rec = _fetch_cloud_handle_record(cfg.cloud_issuer_url, req_handle)
+    if cloud_rec is None:
+        return JsonResponse(
+            {"error": f"Could not verify @{req_handle} with Yodel Cloud ({cfg.cloud_issuer_url})"},
+            status=502,
+        )
+    if cloud_rec["userPubHex"] != cert.user_pub_hex:
+        return JsonResponse(
+            {"error": "KEY_COLLISION: DeviceCert root key does not match Yodel Cloud @handle"},
+            status=403,
+        )
+
+    User = get_user_model()
+    user, _ = User.objects.get_or_create(username=req_handle, defaults={"is_active": True})
+    if not user.is_active:
+        return JsonResponse({"error": "Federated account is disabled on this server"}, status=403)
+
+    IdentityHandle.objects.update_or_create(
+        handle=req_handle,
+        defaults={"user_pub_hex": cert.user_pub_hex, "django_user": user},
+    )
+    CrewMembership.objects.filter(handle=req_handle, user__isnull=True).update(
+        user=user, user_pub_hex=cert.user_pub_hex
+    )
+
+    token = issue_session_token(
+        secret_key=django_settings.SECRET_KEY,
+        user_pub_hex=cert.user_pub_hex,
+        device_pub_hex=cert.device_pub_hex,
+        device_id=cert.device_id,
+        handle=req_handle,
+    )
+    return JsonResponse(
+        {
+            "ok": True,
+            "authMode": cfg.auth_mode,
+            "cloudIssuerUrl": cfg.cloud_issuer_url,
+            "handle": req_handle,
+            "username": user.username,
+            "userPubHex": cert.user_pub_hex,
+            "fingerprint": short_fingerprint(cert.user_pub),
+            "token": token,
+        }
+    )
+
+
+@csrf_exempt
+@require_http_methods(["GET", "POST"])
+def crew_members_view(request: HttpRequest, slug: str) -> JsonResponse:
+    """List or manage Discord-style RBAC memberships for an Online Crew."""
+    cfg = _get_server_cfg()
+    crew = Crew.objects.select_related("owner").filter(slug=slug).first()
+    if crew is None:
+        return JsonResponse({"error": "Crew not found"}, status=404)
+    user, ident, handle = _resolve_actor(request)
+    if user is None and ident is None:
+        return JsonResponse({"error": "Authentication required"}, status=401)
+    actor_role = _actor_crew_role(cfg, crew, user, ident, handle)
+
+    if request.method == "GET":
+        if actor_role is None and not crew.is_public:
+            return JsonResponse({"error": "Not a member of this crew"}, status=403)
+        members = [
+            {
+                "id": m.id,
+                "username": m.user.username if m.user else None,
+                "handle": m.handle or (m.user.username if m.user else ""),
+                "userPubHex": m.user_pub_hex or None,
+                "role": m.role,
+                "canTx": m.can_tx,
+                "allowedRooms": m.allowed_rooms_json or [],
+                "joinedAt": m.joined_at.isoformat(),
+            }
+            for m in crew.memberships.select_related("user").all()
+        ]
+        return JsonResponse(
+            {
+                "ok": True,
+                "crewSlug": crew.slug,
+                "crewName": crew.name,
+                "crewType": crew.crew_type,
+                "yourRole": actor_role,
+                "members": members,
+            }
+        )
+
+    if not _can_manage_crew(actor_role):
+        return JsonResponse({"error": "Crew Owner or Admin role required"}, status=403)
+    try:
+        body = json.loads(request.body.decode("utf-8") or "{}")
+    except json.JSONDecodeError:
+        return JsonResponse({"error": "Invalid JSON"}, status=400)
+
+    action = str(body.get("action", "upsert")).strip().lower()
+    target_handle = str(body.get("handle") or body.get("username") or "").strip().lower().lstrip("@")
+    target_role = str(body.get("role", CrewMembership.ROLE_MEMBER)).strip().upper()
+    if not target_handle:
+        return JsonResponse({"error": "handle or username required"}, status=400)
+    if target_role not in (CrewMembership.ROLE_OWNER, CrewMembership.ROLE_ADMIN, CrewMembership.ROLE_MEMBER):
+        return JsonResponse({"error": "Invalid role"}, status=400)
+    if target_role == CrewMembership.ROLE_OWNER and actor_role != CrewMembership.ROLE_OWNER:
+        return JsonResponse({"error": "Only the Crew Owner can grant OWNER role"}, status=403)
+
+    if action == "remove":
+        if crew.owner and crew.owner.username.lower() == target_handle:
+            return JsonResponse({"error": "Cannot remove the Crew Owner"}, status=400)
+        deleted, _ = CrewMembership.objects.filter(crew=crew, handle=target_handle).delete()
+        User = get_user_model()
+        t_user = User.objects.filter(username__iexact=target_handle).first()
+        if t_user:
+            crew.members.remove(t_user)
+        return JsonResponse({"ok": True, "removed": deleted > 0, "handle": target_handle})
+
+    User = get_user_model()
+    t_user = User.objects.filter(username__iexact=target_handle).first()
+    ih = IdentityHandle.objects.filter(handle=target_handle).first()
+    can_tx = bool(body.get("canTx", True))
+    raw_rooms = body.get("allowedRooms")
+    allowed_rooms = []
+    if isinstance(raw_rooms, list):
+        for r in raw_rooms:
+            try:
+                allowed_rooms.append(int(r))
+            except (TypeError, ValueError):
+                pass
+    mem, _ = CrewMembership.objects.update_or_create(
+        crew=crew,
+        handle=target_handle,
+        defaults={
+            "user": t_user or (ih.django_user if ih else None),
+            "user_pub_hex": ih.user_pub_hex if ih else "",
+            "role": target_role,
+            "can_tx": can_tx,
+            "allowed_rooms_json": allowed_rooms,
+            "invited_by": user,
+        },
+    )
+    if mem.user:
+        crew.members.add(mem.user)
+    return JsonResponse(
+        {
+            "ok": True,
+            "crewSlug": crew.slug,
+            "handle": mem.handle,
+            "role": mem.role,
+            "canTx": mem.can_tx,
+            "allowedRooms": mem.allowed_rooms_json or [],
+        }
+    )
+
+
+@csrf_exempt
+@require_http_methods(["GET", "POST"])
+def crew_invites_view(request: HttpRequest, slug: str) -> JsonResponse:
+    """List or mint server-managed Discord-style invites for an Online Crew."""
+    cfg = _get_server_cfg()
+    crew = Crew.objects.select_related("owner").filter(slug=slug).first()
+    if crew is None:
+        return JsonResponse({"error": "Crew not found"}, status=404)
+    user, ident, handle = _resolve_actor(request)
+    if user is None and ident is None:
+        return JsonResponse({"error": "Authentication required"}, status=401)
+    actor_role = _actor_crew_role(cfg, crew, user, ident, handle)
+    if not _can_manage_crew(actor_role):
+        return JsonResponse({"error": "Crew Owner or Admin permission required to manage invites"}, status=403)
+
+    ws_url = _build_ws_url(request)
+    if request.method == "GET":
+        invites = [
+            {
+                "code": inv.code,
+                "role": inv.role,
+                "label": inv.label,
+                "uses": inv.uses,
+                "maxUses": inv.max_uses,
+                "revoked": inv.revoked,
+                "expiresAt": inv.expires_at.isoformat() if inv.expires_at else None,
+                "inviteUri": f"yodel://invite/v1?{urlencode({'srv': ws_url, 'crew': crew.slug, 'code': inv.code})}",
+            }
+            for inv in crew.invites.all()[:50]
+        ]
+        return JsonResponse({"ok": True, "crewSlug": crew.slug, "invites": invites})
+
+    try:
+        body = json.loads(request.body.decode("utf-8") or "{}")
+    except json.JSONDecodeError:
+        return JsonResponse({"error": "Invalid JSON"}, status=400)
+
+    role = str(body.get("role", CrewMembership.ROLE_MEMBER)).strip().upper()
+    if role not in (CrewMembership.ROLE_MEMBER, CrewMembership.ROLE_ADMIN):
+        return JsonResponse({"error": "Invite role must be MEMBER or ADMIN"}, status=400)
+    try:
+        max_uses = max(0, min(1000, int(body.get("maxUses", 0))))
+        expires_hours = max(0, min(24 * 90, int(body.get("expiresInHours", 168))))
+    except (TypeError, ValueError):
+        return JsonResponse({"error": "maxUses and expiresInHours must be integers"}, status=400)
+
+    code = secrets.token_urlsafe(9).replace("_", "").replace("-", "")[:12]
+    expires_at = timezone.now() + datetime.timedelta(hours=expires_hours) if expires_hours > 0 else None
+    inv = CrewInvite.objects.create(
+        code=code,
+        crew=crew,
+        created_by=user,
+        role=role,
+        label=str(body.get("label", "")).strip()[:64],
+        max_uses=max_uses,
+        expires_at=expires_at,
+    )
+    invite_uri = f"yodel://invite/v1?{urlencode({'srv': ws_url, 'crew': crew.slug, 'code': inv.code})}"
+    return JsonResponse(
+        {
+            "ok": True,
+            "code": inv.code,
+            "crewSlug": crew.slug,
+            "crewName": crew.name,
+            "role": inv.role,
+            "maxUses": inv.max_uses,
+            "expiresAt": inv.expires_at.isoformat() if inv.expires_at else None,
+            "inviteUri": invite_uri,
+        }
+    )
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+def crew_invite_revoke_view(request: HttpRequest, slug: str, code: str) -> JsonResponse:
+    cfg = _get_server_cfg()
+    crew = Crew.objects.select_related("owner").filter(slug=slug).first()
+    if crew is None:
+        return JsonResponse({"error": "Crew not found"}, status=404)
+    user, ident, handle = _resolve_actor(request)
+    if user is None and ident is None:
+        return JsonResponse({"error": "Authentication required"}, status=401)
+    if not _can_manage_crew(_actor_crew_role(cfg, crew, user, ident, handle)):
+        return JsonResponse({"error": "Crew Owner or Admin permission required"}, status=403)
+    inv = CrewInvite.objects.filter(crew=crew, code=code).first()
+    if inv is None:
+        return JsonResponse({"error": "Invite not found"}, status=404)
+    inv.revoked = True
+    inv.save(update_fields=["revoked"])
+    return JsonResponse({"ok": True, "code": inv.code, "revoked": True})
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+def crew_invite_join_view(request: HttpRequest, code: str) -> JsonResponse:
+    """Authenticated user redeems a server-managed Online Crew invite code (Discord-style join)."""
+    user, ident, handle = _resolve_actor(request)
+    if user is None and ident is None:
+        return JsonResponse({"error": "Authentication required to join an Online Crew"}, status=401)
+
+    inv = CrewInvite.objects.select_related("crew").filter(code=code).first()
+    if inv is None or inv.revoked:
+        return JsonResponse({"error": "Invite invalid or revoked"}, status=404)
+    if inv.expires_at and inv.expires_at < timezone.now():
+        return JsonResponse({"error": "Invite expired"}, status=410)
+    if inv.max_uses > 0 and inv.uses >= inv.max_uses:
+        return JsonResponse({"error": "Invite max uses reached"}, status=410)
+
+    crew = inv.crew
+    pub_hex = ident["sub"] if ident else ""
+    mem_handle = handle or (user.username.lower() if user else pub_hex[:12])
+    mem, created = CrewMembership.objects.get_or_create(
+        crew=crew,
+        handle=mem_handle,
+        defaults={
+            "user": user,
+            "user_pub_hex": pub_hex,
+            "role": inv.role,
+            "invited_by": inv.created_by,
+        },
+    )
+    if not created and user and mem.user_id is None:
+        mem.user = user
+        mem.save(update_fields=["user"])
+    if user:
+        crew.members.add(user)
+    if created:
+        inv.uses += 1
+        inv.save(update_fields=["uses"])
+
+    return JsonResponse(
+        {
+            "ok": True,
+            "crew": {
+                "slug": crew.slug,
+                "name": crew.name,
+                "crewType": crew.crew_type,
+                "isPublic": crew.is_public,
+                "wsUrl": _build_ws_url(request),
+                "passphrase": crew.passphrase,
+                "rooms": crew.rooms_list(),
+                "role": mem.role,
+            },
+        }
+    )
+
+
+def _broadcast_netsplit_to_console(passphrase: str, crew_slug: str, bridged_by: str, records: list[dict]) -> None:
+    """Best-effort live notification to connected /console-ws clients when a detached cluster merges back in."""
+    if not records:
+        return
+    try:
+        import asyncio
+        import yodel_base
+
+        topic = yodel_base.compute_crew_topic_hex(passphrase)
+        sessions = list(yodel_base.BROKER.console_clients.get(topic, set()))
+        if not sessions:
+            return
+        payload = {
+            "kind": "netsplit_sync",
+            "crewSlug": crew_slug,
+            "bridgedBy": bridged_by,
+            "count": len(records),
+            "detachedCount": sum(1 for r in records if r.get("isDetached")),
+            "messages": records,
+        }
+        loop = asyncio.get_running_loop()
+        for sess in sessions:
+            if not sess.ws.closed:
+                loop.create_task(sess.ws.send_json(payload))
+    except Exception:
+        pass
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+def crew_netsplit_sync_view(request: HttpRequest, slug: str) -> JsonResponse:
+    """
+    First-class Netsplit Reconciliation for Online Crews:
+    Accepts historical messages captured while a detached RF cluster was offline,
+    preserves original `sentAtMs`, stamps server `syncedAtMs`, flags `isDetached` when
+    delayed >= 60s (or explicitly marked detached), deduplicates, and notifies connected peers.
+    """
+    cfg = _get_server_cfg()
+    crew = Crew.objects.select_related("owner").filter(slug=slug).first()
+    if crew is None:
+        return JsonResponse({"error": "Crew not found"}, status=404)
+    user, ident, handle = _resolve_actor(request)
+    if cfg.auth_mode != ServerConfig.AUTH_MODE_OPEN_KEYPAIR:
+        if user is None and ident is None:
+            return JsonResponse({"error": "Authentication required"}, status=401)
+        if _actor_crew_role(cfg, crew, user, ident, handle) is None and not crew.is_public:
+            return JsonResponse({"error": "Not a member of this Online Crew"}, status=403)
+
+    try:
+        body = json.loads(request.body.decode("utf-8") or "{}")
+    except json.JSONDecodeError:
+        return JsonResponse({"error": "Invalid JSON"}, status=400)
+
+    raw_msgs = body.get("messages")
+    if not isinstance(raw_msgs, list):
+        return JsonResponse({"error": "messages list required"}, status=400)
+
+    now_ms = int(time.time() * 1000)
+    bridged_by = str(body.get("bridgedBy") or handle or (user.username if user else "PEER")).strip()[:64]
+    accepted = 0
+    duplicates = 0
+    detached_count = 0
+    created_dicts: list[dict] = []
+
+    for item in raw_msgs[:200]:
+        if not isinstance(item, dict):
+            continue
+        try:
+            room_id = max(1, int(item.get("roomId", 101)))
+            sender_id = max(0, int(item.get("senderId", 0)))
+            clip_id = max(0, int(item.get("clipId", 0)))
+            sent_at_ms = int(item.get("sentAtMs") or now_ms)
+            duration_ms = max(0, int(item.get("durationMs", 0)))
+        except (TypeError, ValueError):
+            continue
+        if sent_at_ms <= 0 or sent_at_ms > now_ms + 300_000:
+            sent_at_ms = now_ms
+
+        kind_raw = str(item.get("kind", CrewMessageRecord.KIND_VOICE)).strip().upper()
+        kind = kind_raw if kind_raw in (CrewMessageRecord.KIND_VOICE, CrewMessageRecord.KIND_TEXT, CrewMessageRecord.KIND_PIN) else CrewMessageRecord.KIND_VOICE
+        is_detached = bool(item.get("detached")) or ((now_ms - sent_at_ms) >= 60_000)
+
+        lat = item.get("lat")
+        lon = item.get("lon")
+        try:
+            lat_f = float(lat) if lat is not None else None
+            lon_f = float(lon) if lon is not None else None
+        except (TypeError, ValueError):
+            lat_f, lon_f = None, None
+
+        rec, created = CrewMessageRecord.objects.get_or_create(
+            crew=crew,
+            room_id=room_id,
+            sender_id=sender_id,
+            clip_id=clip_id,
+            defaults={
+                "sender_callsign": str(item.get("senderCallsign", "CREW")).strip()[:32] or "CREW",
+                "sender_handle": str(item.get("senderHandle", "")).strip().lower()[:32],
+                "kind": kind,
+                "transcript": str(item.get("transcript", "")).strip()[:1000],
+                "duration_ms": duration_ms,
+                "lat": lat_f,
+                "lon": lon_f,
+                "pin_label": str(item.get("pinLabel", "")).strip()[:64],
+                "wire_b64": str(item.get("wireB64", "")).strip()[:8192],
+                "sent_at_ms": sent_at_ms,
+                "synced_at_ms": now_ms,
+                "is_detached": is_detached,
+                "bridged_by": bridged_by if is_detached else "",
+            },
+        )
+        if created:
+            accepted += 1
+            if rec.is_detached:
+                detached_count += 1
+            created_dicts.append(rec.to_dict())
+        else:
+            duplicates += 1
+
+    if created_dicts:
+        _broadcast_netsplit_to_console(crew.passphrase, crew.slug, bridged_by, created_dicts)
+
+    return JsonResponse(
+        {
+            "ok": True,
+            "crewSlug": crew.slug,
+            "accepted": accepted,
+            "duplicates": duplicates,
+            "detachedCount": detached_count,
+            "serverNowMs": now_ms,
+            "messages": created_dicts,
+        }
+    )
+
+
+@require_http_methods(["GET"])
+def crew_messages_view(request: HttpRequest, slug: str) -> JsonResponse:
+    """Fetch Online Crew message history (including Detached netsplit timestamps) for mobile & browser catch-up."""
+    cfg = _get_server_cfg()
+    crew = Crew.objects.select_related("owner").filter(slug=slug).first()
+    if crew is None:
+        return JsonResponse({"error": "Crew not found"}, status=404)
+    user, ident, handle = _resolve_actor(request)
+    if cfg.auth_mode != ServerConfig.AUTH_MODE_OPEN_KEYPAIR or not crew.is_public:
+        if user is None and ident is None:
+            return JsonResponse({"error": "Authentication required"}, status=401)
+        if _actor_crew_role(cfg, crew, user, ident, handle) is None and not crew.is_public:
+            return JsonResponse({"error": "Not a member of this Online Crew"}, status=403)
+
+    try:
+        since_ms = int(request.GET.get("sinceMs", "0") or "0")
+        limit = max(1, min(200, int(request.GET.get("limit", "60") or "60")))
+    except ValueError:
+        return JsonResponse({"error": "Invalid sinceMs or limit"}, status=400)
+
+    qs = CrewMessageRecord.objects.filter(crew=crew)
+    if since_ms > 0:
+        qs = qs.filter(synced_at_ms__gt=since_ms)
+    records = [m.to_dict() for m in qs.order_by("-sent_at_ms")[:limit]]
+    return JsonResponse(
+        {
+            "ok": True,
+            "crewSlug": crew.slug,
+            "crewType": crew.crew_type,
+            "detachedTotal": CrewMessageRecord.objects.filter(crew=crew, is_detached=True).count(),
+            "messages": records,
+        }
+    )
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+def crew_tx_grant_view(request: HttpRequest, slug: str) -> JsonResponse:
+    """
+    RBAC-gated short-lived TX capability lease (`TxGrant`) for Online Crews & Dispatch/Stage channels.
+    Checks member's `can_tx` + `allowed_rooms_json` before minting a signed short-lived Ed25519 grant.
+    """
+    import base64
+
+    cfg = _get_server_cfg()
+    crew = Crew.objects.select_related("owner").filter(slug=slug).first()
+    if crew is None:
+        return JsonResponse({"error": "Crew not found"}, status=404)
+    user, ident, handle = _resolve_actor(request)
+    if user is None and ident is None:
+        return JsonResponse({"error": "Authentication required"}, status=401)
+    actor_role = _actor_crew_role(cfg, crew, user, ident, handle)
+    if actor_role is None:
+        return JsonResponse({"error": "Not a member of this crew"}, status=403)
+
+    try:
+        body = json.loads(request.body.decode("utf-8") or "{}")
+    except json.JSONDecodeError:
+        return JsonResponse({"error": "Invalid JSON"}, status=400)
+
+    req_room = body.get("roomId")
+    req_room_id = None
+    if req_room is not None:
+        try:
+            req_room_id = int(req_room)
+        except (TypeError, ValueError):
+            return JsonResponse({"error": "roomId must be an integer"}, status=400)
+    try:
+        ttl_sec = max(60, min(3600, int(body.get("ttlSec", 900))))
+    except (TypeError, ValueError):
+        return JsonResponse({"error": "ttlSec must be an integer"}, status=400)
+
+    can_tx = True
+    allowed_rooms: list[int] = []
+    if actor_role != CrewMembership.ROLE_OWNER:
+        q = Q()
+        if user is not None:
+            q |= Q(user=user)
+        if ident and ident.get("sub"):
+            q |= Q(user_pub_hex=ident["sub"])
+        if handle:
+            q |= Q(handle=handle)
+        mem = CrewMembership.objects.filter(crew=crew).filter(q).first() if q else None
+        if mem is not None:
+            can_tx = bool(mem.can_tx)
+            allowed_rooms = [int(r) for r in (mem.allowed_rooms_json or [])]
+
+    if not can_tx:
+        return JsonResponse({"error": "Listen-only member (can_tx=false): broadcast denied"}, status=403)
+    if req_room_id is not None and allowed_rooms and req_room_id not in allowed_rooms:
+        return JsonResponse({"error": f"Room #{req_room_id} is restricted for your role"}, status=403)
+
+    exp = int(time.time()) + ttl_sec
+    claims = {
+        "v": 1,
+        "crew": crew.slug,
+        "sub": ident["sub"] if ident else "",
+        "hdl": handle,
+        "role": actor_role,
+        "canTx": True,
+        "rooms": [req_room_id] if req_room_id is not None else allowed_rooms,
+        "exp": exp,
+        "jti": secrets.token_hex(8),
+    }
+    payload_bytes = json.dumps(claims, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    bot = _get_bot_identity()
+    sig = bot.ed_priv.sign(b"yodel-tx-grant-v1:" + payload_bytes)
+    b64_body = base64.urlsafe_b64encode(payload_bytes).rstrip(b"=").decode("ascii")
+    b64_sig = base64.urlsafe_b64encode(sig).rstrip(b"=").decode("ascii")
+    return JsonResponse(
+        {
+            "ok": True,
+            "txGrant": f"{b64_body}.{b64_sig}",
+            "issuerEd25519PubHex": bot.ed25519_pub_hex,
+            "claims": claims,
+            "expiresInSec": ttl_sec,
+        }
+    )
+
+
+@require_http_methods(["GET"])
+def dm_threads_view(request: HttpRequest) -> JsonResponse:
+    """List 1:1 Direct Message threads for the authenticated user."""
+    user, ident, handle = _resolve_actor(request)
+    if (user is None and ident is None) or not handle:
+        return JsonResponse({"error": "Authentication required"}, status=401)
+
+    msgs = DirectMessage.objects.filter(
+        Q(sender_handle=handle) | Q(recipient_handle=handle)
+    ).order_by("-sent_at_ms")[:200]
+    threads: dict[str, dict] = {}
+    for m in msgs:
+        peer = m.recipient_handle if m.sender_handle == handle else m.sender_handle
+        if peer not in threads:
+            threads[peer] = {
+                "peerHandle": peer,
+                "threadKey": m.thread_key,
+                "lastMessage": m.to_dict(),
+                "detachedCount": 0,
+            }
+        if m.is_detached:
+            threads[peer]["detachedCount"] += 1
+    return JsonResponse({"ok": True, "handle": handle, "threads": list(threads.values())})
+
+
+@csrf_exempt
+@require_http_methods(["GET", "POST"])
+def dm_messages_view(request: HttpRequest, peer_handle: str) -> JsonResponse:
+    """Fetch or send/sync 1:1 Direct Messages (supports first-class Detached Netsplit timestamps)."""
+    user, ident, handle = _resolve_actor(request)
+    if (user is None and ident is None) or not handle:
+        return JsonResponse({"error": "Authentication required"}, status=401)
+    peer = peer_handle.strip().lower().lstrip("@")
+    if not _HANDLE_RE.match(peer):
+        return JsonResponse({"error": "Invalid peer handle"}, status=400)
+    thread_key = DirectMessage.make_thread_key(handle, peer)
+
+    if request.method == "GET":
+        try:
+            since_ms = int(request.GET.get("sinceMs", "0") or "0")
+            limit = max(1, min(200, int(request.GET.get("limit", "60") or "60")))
+        except ValueError:
+            return JsonResponse({"error": "Invalid query params"}, status=400)
+        qs = DirectMessage.objects.filter(thread_key=thread_key)
+        if since_ms > 0:
+            qs = qs.filter(synced_at_ms__gt=since_ms)
+        return JsonResponse(
+            {
+                "ok": True,
+                "peerHandle": peer,
+                "threadKey": thread_key,
+                "messages": [m.to_dict() for m in qs.order_by("-sent_at_ms")[:limit]],
+            }
+        )
+
+    try:
+        body = json.loads(request.body.decode("utf-8") or "{}")
+    except json.JSONDecodeError:
+        return JsonResponse({"error": "Invalid JSON"}, status=400)
+
+    now_ms = int(time.time() * 1000)
+    try:
+        sent_at_ms = int(body.get("sentAtMs") or now_ms)
+        duration_ms = max(0, int(body.get("durationMs", 0)))
+    except (TypeError, ValueError):
+        return JsonResponse({"error": "Invalid numeric timestamp or duration"}, status=400)
+    if sent_at_ms <= 0 or sent_at_ms > now_ms + 300_000:
+        sent_at_ms = now_ms
+
+    kind_raw = str(body.get("kind", DirectMessage.KIND_TEXT)).strip().upper()
+    kind = kind_raw if kind_raw in (DirectMessage.KIND_TEXT, DirectMessage.KIND_VOICE, DirectMessage.KIND_PIN) else DirectMessage.KIND_TEXT
+    msg_body = str(body.get("body") or body.get("transcript") or "").strip()[:2000]
+    client_msg_id = str(body.get("clientMsgId", "")).strip()[:64]
+    if not msg_body and not body.get("wireB64"):
+        return JsonResponse({"error": "DM body or wireB64 required"}, status=400)
+
+    if client_msg_id:
+        existing = DirectMessage.objects.filter(thread_key=thread_key, client_msg_id=client_msg_id).first()
+        if existing is not None:
+            return JsonResponse({"ok": True, "duplicate": True, "message": existing.to_dict()})
+
+    is_detached = bool(body.get("detached")) or ((now_ms - sent_at_ms) >= 60_000)
+    dm = DirectMessage.objects.create(
+        thread_key=thread_key,
+        sender_handle=handle,
+        recipient_handle=peer,
+        sender_callsign=str(body.get("senderCallsign") or handle.upper()).strip()[:32],
+        client_msg_id=client_msg_id,
+        kind=kind,
+        body=msg_body,
+        duration_ms=duration_ms,
+        wire_b64=str(body.get("wireB64", "")).strip()[:8192],
+        sent_at_ms=sent_at_ms,
+        synced_at_ms=now_ms,
+        is_detached=is_detached,
+        bridged_by=str(body.get("bridgedBy") or handle).strip()[:64] if is_detached else "",
+    )
+    return JsonResponse({"ok": True, "duplicate": False, "message": dm.to_dict()})

@@ -798,7 +798,7 @@ async function loadDjangoContext() {
       for (const c of serverCrews) {
         const opt = document.createElement('option');
         opt.value = c.slug;
-        opt.textContent = `${c.isPublic ? '🌐' : '🔒'} ${c.name} (owner: @${c.owner || 'admin'})`;
+        opt.textContent = `${c.isPublic ? '🌐' : '🔒'} ${c.name} · ${c.crewType === 'OFF_GRID' ? 'OFF-GRID' : 'ONLINE'} (owner: @${c.owner || 'admin'})`;
         sel.appendChild(opt);
       }
       const applySelectedCrew = (slug) => {
@@ -821,6 +821,7 @@ async function loadDjangoContext() {
           renderRooms();
         }
         applyConfig();
+        loadCrewMessageHistory(c.slug);
       };
       sel.onchange = () => applySelectedCrew(sel.value);
       applySelectedCrew(serverCrews[0].slug);
@@ -1438,6 +1439,52 @@ function renderRoster() {
 }
 setInterval(() => { if (peers.size > 0) renderRoster(); }, 5000);
 
+function formatShortClock(ms) {
+  if (!ms) return '';
+  try {
+    return new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  } catch (_) {
+    return '';
+  }
+}
+
+function renderSyncedMessageRecord(m) {
+  const isDetached = Boolean(m.isDetached);
+  const sentStr = formatShortClock(m.sentAtMs);
+  const syncedStr = formatShortClock(m.syncedAtMs);
+  const detachedTag = isDetached
+    ? `DETACHED · Sent ${sentStr} → Synced ${syncedStr}`
+    : `${roomName(m.roomId)} · ${m.kind || 'VOICE'}`;
+  const whoLabel = m.senderHandle ? `${m.senderCallsign} (@${m.senderHandle})` : (m.senderCallsign || 'CREW');
+  const subParts = [];
+  if (m.durationMs) subParts.push(`${(m.durationMs / 1000).toFixed(1)}s`);
+  if (isDetached && m.bridgedBy) subParts.push(`Bridged after netsplit by ${m.bridgedBy}`);
+  addFeedCard({
+    who: whoLabel,
+    badge: detachedTag,
+    badgeClass: isDetached ? 'amber' : '',
+    roomId: m.roomId || activeRoomId,
+    accentColor: isDetached ? 'var(--amber)' : riderColor(m.senderId),
+    quote: m.transcript || (m.pinLabel ? `◆ Rally Pin: ${m.pinLabel}` : null),
+    sub: subParts.join(' · ') || null,
+  });
+}
+
+async function loadCrewMessageHistory(slug) {
+  if (!slug) return;
+  try {
+    const r = await fetch(`/api/crews/${encodeURIComponent(slug)}/messages?limit=30`);
+    if (!r.ok) return;
+    const d = await r.json();
+    const msgs = Array.isArray(d.messages) ? d.messages.slice().reverse() : [];
+    for (const m of msgs) {
+      if (m.isDetached || m.transcript || m.pinLabel) {
+        renderSyncedMessageRecord(m);
+      }
+    }
+  } catch (_) {}
+}
+
 // --- Feed cards ---
 function addFeedCard({ who, badge, badgeClass = '', roomId = activeRoomId, out = false, accentColor = null, quote = null, sub = null, imgUrl = null, replayChunks = null, onClickLoc = null }) {
   if (emptyFeed) emptyFeed.style.display = 'none';
@@ -1732,6 +1779,19 @@ function connectWs() {
         imgUrl: msg.dataUrl,
         sub: `${msg.width}×${msg.height} · ${(msg.bytes / 1024).toFixed(1)} KB`,
       });
+    } else if (msg.kind === 'netsplit_sync') {
+      const recs = Array.isArray(msg.messages) ? msg.messages : [];
+      if (recs.length) {
+        addFeedCard({
+          who: 'NETSPLIT MERGED',
+          badge: `${msg.detachedCount || recs.length} DETACHED MSG${recs.length === 1 ? '' : 'S'}`,
+          badgeClass: 'amber',
+          roomId: activeRoomId,
+          accentColor: 'var(--amber)',
+          quote: `Detached RF cluster reconnected — ${recs.length} message(s) bridged to server by ${msg.bridgedBy || 'a teammate'}.`,
+        });
+        for (const m of recs) renderSyncedMessageRecord(m);
+      }
     } else if (msg.kind === 'tx_done') {
       const key = `${mySenderId}:${msg.clipId}`;
       const card = addFeedCard({

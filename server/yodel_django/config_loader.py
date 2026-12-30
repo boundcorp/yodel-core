@@ -6,7 +6,7 @@ from pathlib import Path
 from django.contrib.auth import get_user_model
 from django.db import transaction
 
-from .models import Crew, ServerConfig
+from .models import Crew, CrewMembership, ServerConfig
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_ROOMS = [
@@ -70,7 +70,7 @@ def sync_toml_to_db() -> ServerConfig:
         ServerConfig.AUTH_MODE_CLOUD_FEDERATED,
     }
     auth_mode = raw_auth_mode if raw_auth_mode in valid_modes else ServerConfig.AUTH_MODE_OPEN_KEYPAIR
-    cloud_issuer_url = (os.environ.get("YODEL_CLOUD_ISSUER_URL") or str(srv_sec.get("cloud_issuer_url", "https://cloud.yodelchat.com"))).strip()[:255]
+    cloud_issuer_url = (os.environ.get("YODEL_CLOUD_ISSUER_URL") or str(srv_sec.get("cloud_issuer_url", "https://yodelchat.com"))).strip()[:255]
     require_auth = bool(srv_sec.get("require_browser_auth", True))
     allow_reg = bool(srv_sec.get("allow_registration", False))
     allow_pub = bool(srv_sec.get("allow_public_crews", True))
@@ -139,12 +139,15 @@ def sync_toml_to_db() -> ServerConfig:
         c_owner = _ensure_user(c_owner_name, is_superuser=(c_owner_name == owner_username))
         c_pass = str(c.get("passphrase", "open-mesh") or "open-mesh")[:128]
         c_pub = bool(c.get("is_public", False))
+        c_type_raw = str(c.get("crew_type", Crew.CREW_TYPE_ONLINE)).strip().upper()
+        c_type = c_type_raw if c_type_raw in (Crew.CREW_TYPE_ONLINE, Crew.CREW_TYPE_OFF_GRID) else Crew.CREW_TYPE_ONLINE
         c_rooms = c.get("rooms") or DEFAULT_ROOMS
 
         crew, created = Crew.objects.get_or_create(
             slug=slug,
             defaults={
                 "name": cname,
+                "crew_type": c_type,
                 "owner": c_owner,
                 "passphrase": c_pass,
                 "is_public": c_pub,
@@ -157,5 +160,29 @@ def sync_toml_to_db() -> ServerConfig:
             crew.owner = c_owner
             crew.save(update_fields=["owner"])
             crew.members.add(c_owner)
+
+        CrewMembership.objects.get_or_create(
+            crew=crew,
+            user=c_owner,
+            defaults={
+                "handle": c_owner.username.lower(),
+                "role": CrewMembership.ROLE_OWNER,
+            },
+        )
+        for mem_name in c.get("members") or []:
+            clean_m = str(mem_name).strip()
+            if not clean_m or clean_m == c_owner.username:
+                continue
+            m_user = _ensure_user(clean_m, is_superuser=False)
+            crew.members.add(m_user)
+            CrewMembership.objects.get_or_create(
+                crew=crew,
+                user=m_user,
+                defaults={
+                    "handle": m_user.username.lower(),
+                    "role": CrewMembership.ROLE_MEMBER,
+                    "invited_by": c_owner,
+                },
+            )
 
     return srv_cfg
