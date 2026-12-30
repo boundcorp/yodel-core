@@ -1345,13 +1345,24 @@ function playPcm48k(int16Buf) {
 }
 
 let activeReplaySrc = null;
-function playClipChunks(chunks) {
-  if (!chunks || !chunks.length) return;
-  ensureAudio();
+let activeReplayBtn = null;
+const archivedAudioCache = new Map();
+
+function stopActiveReplay() {
   if (activeReplaySrc) {
     try { activeReplaySrc.stop(); } catch (_) {}
     activeReplaySrc = null;
   }
+  if (activeReplayBtn) {
+    activeReplayBtn.textContent = '▶ REPLAY';
+    activeReplayBtn = null;
+  }
+}
+
+function playClipChunks(chunks) {
+  if (!chunks || !chunks.length) return;
+  ensureAudio();
+  stopActiveReplay();
   const total = chunks.reduce((acc, c) => acc + c.length, 0);
   const floats = new Float32Array(total);
   let off = 0;
@@ -1366,6 +1377,51 @@ function playClipChunks(chunks) {
   src.onended = () => { if (activeReplaySrc === src) activeReplaySrc = null; };
   activeReplaySrc = src;
   src.start();
+}
+
+async function playArchivedClip(url, btn) {
+  if (!url) return;
+  if (activeReplayBtn === btn && activeReplaySrc) {
+    stopActiveReplay();
+    return;
+  }
+  ensureAudio();
+  if (audioCtx && audioCtx.state === 'suspended') {
+    try { await audioCtx.resume(); } catch (_) {}
+  }
+  stopActiveReplay();
+  if (btn) btn.textContent = '… LOADING';
+  try {
+    let audioBuf = archivedAudioCache.get(url);
+    if (!audioBuf) {
+      const resp = await fetch(url, { credentials: 'same-origin' });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const arr = await resp.arrayBuffer();
+      audioBuf = await audioCtx.decodeAudioData(arr.slice(0));
+      archivedAudioCache.set(url, audioBuf);
+      if (archivedAudioCache.size > 40) {
+        const firstKey = archivedAudioCache.keys().next().value;
+        archivedAudioCache.delete(firstKey);
+      }
+    }
+    const src = audioCtx.createBufferSource();
+    src.buffer = audioBuf;
+    src.connect(audioCtx.destination);
+    activeReplaySrc = src;
+    activeReplayBtn = btn || null;
+    if (btn) btn.textContent = '■ STOP';
+    src.onended = () => {
+      if (activeReplaySrc === src) {
+        activeReplaySrc = null;
+        if (activeReplayBtn === btn && btn) btn.textContent = '▶ REPLAY';
+        if (activeReplayBtn === btn) activeReplayBtn = null;
+      }
+    };
+    src.start();
+  } catch (err) {
+    if (btn) btn.textContent = '▶ REPLAY';
+    setStatus(`Clip playback failed: ${err?.message || err}`, 'err');
+  }
 }
 
 // --- Leaflet Crew Map (Esri ArcGIS Public Basemaps — zero API key, zero watermarks) ---
@@ -1596,6 +1652,7 @@ function renderSyncedMessageRecord(m) {
   const whoLabel = m.senderHandle ? `${m.senderCallsign} (@${m.senderHandle})` : (m.senderCallsign || 'CREW');
   const subParts = [];
   if (m.durationMs) subParts.push(`${(m.durationMs / 1000).toFixed(1)}s`);
+  if (m.kind === 'VOICE' && !m.hasAudio) subParts.push('audio not archived');
   if (isDetached && m.bridgedBy) subParts.push(`Bridged after netsplit by ${m.bridgedBy}`);
   const fallbackQuote =
     m.kind === 'PIN'
@@ -1622,6 +1679,7 @@ function renderSyncedMessageRecord(m) {
     accentColor: isDetached ? 'var(--amber)' : riderColor(m.senderId),
     quote: m.transcript || fallbackQuote,
     sub: subParts.join(' · ') || null,
+    audioUrl: m.hasAudio && m.audioUrl ? m.audioUrl : null,
     tsText: sentStr || null,
   });
 }
@@ -1643,7 +1701,7 @@ async function loadCrewMessageHistory(slug) {
 }
 
 // --- Feed cards ---
-function addFeedCard({ who, badge, badgeClass = '', roomId = activeRoomId, out = false, accentColor = null, quote = null, sub = null, imgUrl = null, replayChunks = null, onClickLoc = null, tsText = null }) {
+function addFeedCard({ who, badge, badgeClass = '', roomId = activeRoomId, out = false, accentColor = null, quote = null, sub = null, imgUrl = null, replayChunks = null, audioUrl = null, onClickLoc = null, tsText = null }) {
   if (emptyFeed) emptyFeed.style.display = 'none';
   const div = document.createElement('div');
   div.className = 'msg' + (out ? ' out' : '');
@@ -1680,6 +1738,12 @@ function addFeedCard({ who, badge, badgeClass = '', roomId = activeRoomId, out =
     btn.className = 'replay-btn';
     btn.textContent = '▶ REPLAY';
     btn.onclick = () => playClipChunks(replayChunks);
+    subRow.appendChild(btn);
+  } else if (audioUrl) {
+    const btn = document.createElement('button');
+    btn.className = 'replay-btn';
+    btn.textContent = '▶ REPLAY';
+    btn.onclick = () => playArchivedClip(audioUrl, btn);
     subRow.appendChild(btn);
   }
   if (onClickLoc) {

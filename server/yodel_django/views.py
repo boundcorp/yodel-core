@@ -1633,6 +1633,36 @@ def crew_messages_view(request: HttpRequest, slug: str) -> JsonResponse:
     )
 
 
+@require_http_methods(["GET"])
+def crew_message_audio_view(request: HttpRequest, slug: str, message_id: int) -> HttpResponse:
+    """Stream an archived Online Crew voice clip decoded on-the-fly to 48 kHz mono WAV."""
+    from .crew_archive import decode_clip_audio_to_wav, has_clip_audio
+
+    cfg = _get_server_cfg()
+    crew = Crew.objects.select_related("owner").filter(slug=slug).first()
+    if crew is None:
+        return JsonResponse({"error": "Crew not found"}, status=404)
+    user, ident, handle = _resolve_actor(request)
+    if cfg.auth_mode != ServerConfig.AUTH_MODE_OPEN_KEYPAIR or not crew.is_public:
+        if user is None and ident is None:
+            return JsonResponse({"error": "Authentication required"}, status=401)
+        if _actor_crew_role(cfg, crew, user, ident, handle) is None and not crew.is_public:
+            return JsonResponse({"error": "Not a member of this Online Crew"}, status=403)
+
+    rec = CrewMessageRecord.objects.filter(id=message_id, crew=crew).first()
+    if rec is None or not has_clip_audio(rec.wire_b64):
+        return JsonResponse({"error": "Archived audio not available for this message"}, status=404)
+
+    wav_bytes = decode_clip_audio_to_wav(rec.wire_b64)
+    if not wav_bytes:
+        return JsonResponse({"error": "Failed to decode archived audio"}, status=500)
+
+    resp = HttpResponse(wav_bytes, content_type="audio/wav")
+    resp["Cache-Control"] = "private, max-age=3600"
+    resp["Content-Disposition"] = f'inline; filename="yodel-{crew.slug}-{rec.id}.wav"'
+    return resp
+
+
 @csrf_exempt
 @require_http_methods(["POST"])
 def crew_tx_grant_view(request: HttpRequest, slug: str) -> JsonResponse:

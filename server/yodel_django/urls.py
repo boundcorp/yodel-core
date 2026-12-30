@@ -21,6 +21,7 @@ urlpatterns = [
     path("api/crews/<slug:slug>/invites/<str:code>/revoke", views.crew_invite_revoke_view, name="api_crew_invite_revoke"),
     path("api/crews/<slug:slug>/netsplit/sync", views.crew_netsplit_sync_view, name="api_crew_netsplit_sync"),
     path("api/crews/<slug:slug>/messages", views.crew_messages_view, name="api_crew_messages"),
+    path("api/crews/<slug:slug>/messages/<int:message_id>/audio", views.crew_message_audio_view, name="api_crew_message_audio"),
     path("api/crews/<slug:slug>/tx-grant", views.crew_tx_grant_view, name="api_crew_tx_grant"),
     path("api/invites/<str:code>/join", views.crew_invite_join_view, name="api_crew_invite_join"),
     path("api/dms", views.dm_threads_view, name="api_dm_threads"),

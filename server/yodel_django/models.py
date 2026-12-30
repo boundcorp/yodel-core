@@ -330,6 +330,7 @@ class CrewMessageRecord(models.Model):
         unique_together = [("crew", "room_id", "sender_id", "clip_id")]
 
     def to_dict(self) -> dict:
+        has_audio = bool(self.wire_b64 and self.wire_b64.startswith("WUNBMQ"))
         return {
             "id": self.id,
             "crewSlug": self.crew.slug,
@@ -341,6 +342,8 @@ class CrewMessageRecord(models.Model):
             "kind": self.kind,
             "transcript": self.transcript,
             "durationMs": self.duration_ms,
+            "hasAudio": has_audio,
+            "audioUrl": f"/api/crews/{self.crew.slug}/messages/{self.id}/audio" if has_audio else None,
             "lat": self.lat,
             "lon": self.lon,
             "pinLabel": self.pin_label or None,

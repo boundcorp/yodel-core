@@ -1655,3 +1655,104 @@ class DjangoErgoBotsAndDmFirstTests(TestCase):
         self.assertEqual(count, 1)
         self.assertTrue(bot.is_topic_active(yodel_base.compute_crew_topic_hex(c_online.passphrase)))
         self.assertFalse(bot.is_topic_active(yodel_base.compute_crew_topic_hex(c_offgrid.passphrase)))
+
+    def test_online_crew_voice_clip_audio_archive_and_wav_replay(self):
+        import io
+        import math
+        import wave
+        import yodel_base
+        from django.contrib.auth import get_user_model
+        from yodel_django.crew_archive import (
+            OnlineCrewArchiver,
+            has_clip_audio,
+            unpack_clip_audio_b64,
+        )
+        from yodel_django.models import Crew, CrewMembership, CrewMessageRecord, ServerConfig
+
+        cfg, _ = ServerConfig.objects.get_or_create(pk=1)
+        cfg.auth_mode = ServerConfig.AUTH_MODE_LOCAL_ACCOUNTS
+        cfg.save()
+
+        User = get_user_model()
+        owner = User.objects.create_user("replay_owner", "replay@example.com", "pass123456")
+        stranger = User.objects.create_user("replay_stranger", "stranger@example.com", "pass123456")
+        online = Crew.objects.create(
+            slug="replay-ops",
+            name="Replay Ops",
+            crew_type=Crew.CREW_TYPE_ONLINE,
+            owner=owner,
+            passphrase="replay-secret-passphrase",
+            is_public=False,
+        )
+        CrewMembership.objects.create(crew=online, user=owner, handle="replay_owner", role=CrewMembership.ROLE_OWNER)
+
+        arch = OnlineCrewArchiver()
+        arch.sync_from_db()
+        topic = yodel_base.compute_crew_topic_hex(online.passphrase)
+
+        # Synthesize 3 x 60 ms frames (2880 samples @ 48 kHz each) and encode with real libopus if available,
+        # otherwise test envelope packing directly with synthetic Opus frame bytes.
+        enc = yodel_base.OPUS.new_encoder(8000)
+        raw_frames = []
+        for fidx in range(3):
+            if enc is not None:
+                pcm60 = struct.pack(
+                    "<2880h",
+                    *[int(10000 * math.sin(2 * math.pi * 440 * (fidx * 2880 + i) / 48000)) for i in range(2880)],
+                )
+                opus_bytes = yodel_base.OPUS.encode_60ms(enc, pcm60)
+                self.assertTrue(len(opus_bytes) > 4)
+            else:
+                opus_bytes = b"\xf8\xff\xfe" + bytes([fidx]) * 24
+            raw_frames.append(opus_bytes)
+            frame_payload = struct.pack(">BHB", yodel_base.CODEC_OPUS_8K, fidx, 0) + opus_bytes
+            w_frame = yodel_base.seal_packet(online.passphrase, yodel_base.TYPE_CLIP_FRAME, 101, 0x1234, 77, frame_payload, 10 + fidx)
+            self.assertTrue(arch.process_wire_sync(topic, w_frame))
+        if enc is not None:
+            yodel_base.OPUS.destroy_encoder(enc)
+
+        w_end = yodel_base.seal_packet(
+            online.passphrase,
+            yodel_base.TYPE_CLIP_END,
+            101,
+            0x1234,
+            77,
+            struct.pack(">BHH", yodel_base.CODEC_OPUS_8K, 3, 180),
+            99,
+        )
+        self.assertTrue(arch.process_wire_sync(topic, w_end))
+
+        rec = CrewMessageRecord.objects.get(crew=online, clip_id=77)
+        self.assertTrue(has_clip_audio(rec.wire_b64))
+        unpacked = unpack_clip_audio_b64(rec.wire_b64)
+        self.assertIsNotNone(unpacked)
+        self.assertEqual(unpacked[0], yodel_base.CODEC_OPUS_8K)
+        self.assertEqual(unpacked[1], raw_frames)
+
+        # Unauthenticated gets 401
+        r_unauth = self.client.get(f"/api/crews/{online.slug}/messages/{rec.id}/audio")
+        self.assertEqual(r_unauth.status_code, 401)
+
+        # Non-member gets 403
+        self.client.force_login(stranger)
+        r_forbid = self.client.get(f"/api/crews/{online.slug}/messages/{rec.id}/audio")
+        self.assertEqual(r_forbid.status_code, 403)
+
+        # Authorized member sees hasAudio + audioUrl on message list
+        self.client.force_login(owner)
+        r_list = self.client.get(f"/api/crews/{online.slug}/messages")
+        self.assertEqual(r_list.status_code, 200)
+        msg = r_list.json()["messages"][0]
+        self.assertTrue(msg["hasAudio"])
+        self.assertEqual(msg["audioUrl"], f"/api/crews/{online.slug}/messages/{rec.id}/audio")
+
+        # When libopus is installed, /audio streams valid 48 kHz mono WAV
+        if yodel_base.OPUS.available:
+            r_audio = self.client.get(msg["audioUrl"])
+            self.assertEqual(r_audio.status_code, 200)
+            self.assertEqual(r_audio["Content-Type"], "audio/wav")
+            with wave.open(io.BytesIO(r_audio.content), "rb") as wf:
+                self.assertEqual(wf.getnchannels(), 1)
+                self.assertEqual(wf.getsampwidth(), 2)
+                self.assertEqual(wf.getframerate(), 48000)
+                self.assertEqual(wf.getnframes(), 3 * 2880)
