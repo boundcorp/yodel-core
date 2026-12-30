@@ -38,8 +38,8 @@ Yodel eliminates the "Live vs Async" mode switch. **Every utterance streams live
 3. **`CLIP_NACK` (`type=3`):** `[2B targetSenderId uint16 BE][2B baseFrameIndex uint16 BE][4B missingBitmask uint32 BE]`
    * Sent by any receiver with missing frames after a 50–120 ms jittered backoff (up to 3 retries).
    * **Swarm repair:** Both the original transmitter *and* any nearby teammate or blind relay caching `clipId` can retransmit the requested frames!
-4. **`BEACON` (`type=4`):** `[1B batteryPct][1B callsignLen][UTF-8 callsign]` + optional `[1B flags (bit0=hasGps, bit1=hasDeviceCert, bit2=hasInventoryHash)][10B GPS][134B DeviceCert][4B inventoryHash uint32 BE]`
-   * Opt-in encrypted GPS coordinates (`latE7`/`lonE7` in `1e-7` degrees, `altM` signed meters), delegated 134 B root-signed Ed25519 `DeviceCert`, and a canonical 4-byte FNV-1a `inventoryHash` over the device's rolling 50-message / 6-hour `(roomId, senderId, msgId)` set ride inside the AES-256-GCM ciphertext (`<= 191 B` total wire frame, well within the 220 B LoRa MTU). Relays cannot read coordinates or inventory hashes; legacy beacons without extensions remain 100% compatible.
+4. **`BEACON` (`type=4`):** `[1B batteryPct][1B callsignLen][UTF-8 callsign]` + optional `[1B flags (bit0=hasGps 0x01, bit1=hasDeviceCert 0x02, bit2=hasInventoryHash 0x04, bit3=isIdle 0x08)][10B GPS][134B DeviceCert][4B inventoryHash uint32 BE]`
+   * Opt-in encrypted GPS coordinates (`latE7`/`lonE7` in `1e-7` degrees, `altM` signed meters), delegated 134 B root-signed Ed25519 `DeviceCert`, canonical 4-byte FNV-1a `inventoryHash` over the device's rolling 50-message / 6-hour `(roomId, senderId, msgId)` set, and the zero-extra-byte `FLAG_IDLE` (`0x08`) presence bit (`0` = `LIVE`, `1` = `IDLE` spectate; `DISCONNECTED` closes `/ws` and ceases beacons) ride inside the AES-256-GCM ciphertext (`<= 191 B` total wire frame, well within the 220 B LoRa MTU). Blind RF Repeaters cannot read coordinates, presence flags, or inventory hashes; legacy beacons without extensions remain 100% compatible.
 5. **`CLIP_TRANSCRIPT` (`type=5`):** `[1B textLen (<=160)][UTF-8 caption]`
    * Encrypted with the same crew AES-256-GCM key and tagged with the utterance's `(roomId, senderId, clipId)`.
    * Transmitted **2× (40 ms apart)** after `CLIP_END` (~94% survival at 25% RF packet loss) so receivers attach searchable captions to the Verified Voice Feed card AND push a live wrist caption to paired Pebble watches (`KEY_CAPTION_TEXT = 10005`, 256 B inbox).
@@ -59,7 +59,14 @@ To pair a whole crew offline without typing passphrases or channel lists, Yodel 
 ```text
 yodel://crew/v1?p=<base64url({"v":1,"pass":"open-mesh","prof":"SF7"|"SF10","kbps":8,"rooms":[[101,"#MAIN"],...],"wake":[[label,phrase,action,roomId,mutedFlag],...]})>
 ```
-Scanning the QR with the stock Android/iOS camera launches `yodel://crew/v1?p=...`, which `RootLayout` intercepts and passes to `YodelRadio.importCrewUri()` to apply the crew AES-256-GCM key, rooms, RF profile, Opus bitrate, and shared zero-shot wake rules immediately.
+Scanning the QR with the stock Android/iOS camera launches `yodel://crew/v1?p=...`, which `RootLayout` intercepts (with an explicit confirmation modal) and passes to `YodelRadio.importCrewUri()` to apply the crew AES-256-GCM key, rooms, RF profile, Opus bitrate, and shared zero-shot wake rules immediately.
+
+### Auth v2 Air-Gapped Server Enrollment URI (`yodel://enroll/v2`)
+For sovereign `LOCAL_ACCOUNTS` Yodel Base servers (e.g., dispatch or private organizations running with zero Yodel Cloud sync), a server owner mints a single-use enrollment QR via `POST /api/auth/enroll/create`:
+```text
+yodel://enroll/v2?srv=wss://base.example.com/ws&tok=<oneTimeToken>&user=<localUsername>
+```
+The mobile app redeems it at `POST /api/auth/enroll/redeem` with its signed 134-byte Wire v3 `DeviceCert`, binding the hardware-backed Ed25519 key to the local Django account and receiving a Bearer session token for `/ws` and `/console-ws`. See [auth-v2-and-topology.md](auth-v2-and-topology.md).
 
 ### Clean Auto-Replay Behavior
 * **0% lost:** Clip is immediately logged as **`Live ✓`** with zero extra packets.

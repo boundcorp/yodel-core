@@ -209,7 +209,7 @@ export function DocsPage() {
                       firmware/t1000e/
                     </td>
                     <td className="px-4 py-2.5">
-                      Handheld puck &amp; headless blind relay firmware + USB-Serial RF bridge
+                      Handheld puck &amp; headless Blind RF Repeater firmware + USB-Serial RF-IP Gateway bridge
                     </td>
                     <td className="px-4 py-2.5 font-mono">nRF52840 · LR1110 · C++17</td>
                   </tr>
@@ -218,9 +218,9 @@ export function DocsPage() {
                       server/
                     </td>
                     <td className="px-4 py-2.5">
-                      Self-hosted Yodel Base (5G broker, USB gateway, LiveKit WebRTC, Phase 2 bots)
+                      Self-hosted Yodel Base Server (Auth v2 sovereign modes, 5G broker, USB RF-IP Gateway, Web Console)
                     </td>
-                    <td className="px-4 py-2.5 font-mono">Django · LiveKit · Python</td>
+                    <td className="px-4 py-2.5 font-mono">Django 5 · ASGI · Python</td>
                   </tr>
                   <tr>
                     <td className="px-4 py-2.5 font-mono font-bold text-[var(--yodel-text)]">
@@ -572,31 +572,40 @@ pio run -e t1000e -e t1000e_relay
             className="scroll-mt-24 space-y-4 border-t border-[var(--yodel-border)] pt-10"
           >
             <h2 className="text-2xl font-black tracking-tight">
-              Self-Hosted Yodel Base (<code className={CODE_CLS}>server/</code>)
+              Self-Hosted Yodel Base Server (<code className={CODE_CLS}>server/</code>)
             </h2>
             <p className="text-sm leading-relaxed text-[var(--yodel-text-secondary)]">
-              Connect a roof or window T1000-E via USB to any Linux box or Raspberry Pi running{' '}
-              <strong>Yodel Base</strong> to bridge off-grid LoRa crews with home/cellular users:
+              Run an independent Django 5 <strong>Yodel Base Server</strong> (optionally paired with
+              a USB T1000-E <strong>RF-IP Gateway</strong>) to give crews 0–2 peered IP servers,
+              Discord-style <strong>LIVE / IDLE / OFFLINE</strong> participation, and sovereign
+              per-server auth (<code className={CODE_CLS}>OPEN_KEYPAIR</code>, air-gapped{' '}
+              <code className={CODE_CLS}>LOCAL_ACCOUNTS</code> with 1-time{' '}
+              <code className={CODE_CLS}>yodel://enroll/v2</code> phone QR, or{' '}
+              <code className={CODE_CLS}>CLOUD_FEDERATED</code>):
             </p>
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="rounded-xl border border-[var(--yodel-border)] bg-[var(--yodel-surface)] p-4">
                 <div className="font-mono text-[10px] font-black tracking-widest text-[var(--yodel-live)] uppercase">
-                  Shipped · Core Gateway &amp; Opt-In STT
+                  Shipped · Auth v2, RF-IP Gateway &amp; Opt-In STT
                 </div>
                 <ul className="mt-2 space-y-1.5 text-xs leading-relaxed text-[var(--yodel-text-secondary)]">
                   <li>
                     • Zero-knowledge <code className={CODE_CLS}>wss://</code> 5G/Wi-Fi blind packet
-                    broker + Auth &amp; Identity v3 (Ed25519 QR pairing &amp; signed Crew Rosters)
+                    broker + Auth v2 sovereign modes (<code className={CODE_CLS}>OPEN_KEYPAIR</code>
+                    , air-gapped <code className={CODE_CLS}>LOCAL_ACCOUNTS</code>,{' '}
+                    <code className={CODE_CLS}>CLOUD_FEDERATED</code>) &amp; Ed25519 QR pairing
                   </li>
                   <li>
-                    • Hardened USB-Serial T1000-E RF gateway (<code className={CODE_CLS}>YRX2</code>
-                    /<code className={CODE_CLS}>*CRC8</code>) &amp; blind-by-default Swarm NACK cache
+                    • 3-state Web Console presence (<code className={CODE_CLS}>LIVE | IDLE | OFFLINE</code>
+                    {' '}via <code className={CODE_CLS}>BEACON FLAG_IDLE 0x08</code>) + first-run Setup &amp;
+                    Enrollment QR drawer
                   </li>
                   <li>
-                    • Opt-in phone-only background STT bot (
-                    <code className={CODE_CLS}>faster-whisper small.en</code>) — strictly blind
-                    until explicitly invited by the Crew Owner
+                    • Hardened USB-Serial T1000-E <strong>RF-IP Gateway</strong> (
+                    <code className={CODE_CLS}>YRX2</code>/<code className={CODE_CLS}>*CRC8</code>),
+                    blind-by-default Swarm NACK cache, and opt-in{' '}
+                    <code className={CODE_CLS}>faster-whisper</code> STT bot
                   </li>
                 </ul>
               </div>
@@ -629,8 +638,8 @@ pio run -e t1000e -e t1000e_relay
               <code className={CODE_CLS}>.github/workflows/yodel-ci.yml</code> (brand-copy lint,
               portable Vite builds for <code className={CODE_CLS}>/</code> &amp;{' '}
               <code className={CODE_CLS}>/yodel-core/</code>, 25 C++17 T1000-E relay/CAD/serial
-              suites, 13 Django Yodel Base tests, Pebble rect+round sims, and Python AES-256-GCM
-              interop):
+              suites, 23 Django Yodel Base Auth v2 &amp; gateway tests, Pebble rect+round sims, and
+              Python AES-256-GCM interop):
             </p>
 
             <CopyBlock

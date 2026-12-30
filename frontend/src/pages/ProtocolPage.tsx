@@ -78,7 +78,7 @@ export function ProtocolPage() {
             ['1 · CLIP_FRAME', '[1B codecId][2B frameIndex][1B flags (bit0=isRepair, bit1=hasTarget)][opt 2B targetSenderId][opusBytes]', 'Played live immediately (with In-Band FEC/PLC). Helper swarm repairs seal under the helper’s own senderId + targetSenderId (zero key/nonce spoofing).'],
             ['2 · CLIP_END', '[1B codecId][2B totalFrames][2B durationMs] + opt [16B framesDigest16][64B Ed25519 sig]', 'Transmitted 2× (40 ms apart) on PTT release (~109 B signed) to verify all frame hashes and trigger immediate gap repair.'],
             ['3 · CLIP_NACK', '[2B targetSenderId][2B baseFrameIndex][4B missingBitmask]', 'Jittered 32-bit selective-repeat bitmask fulfilled by sender, caching peers, or Yodel Base Swarm NACK Cache.'],
-            ['4 · BEACON', '[1B bat][1B nameLen][callsign] + opt [flags][GPS][4B inventoryHash][134B signed DeviceCert]', 'Presence heartbeat with opt-in AES-256-GCM GPS (~1.1 cm), netsplit inventory hash, and root-signed Ed25519 DeviceCert for 3-tier trust & spoof guard.'],
+            ['4 · BEACON', '[1B bat][1B nameLen][callsign] + opt [flags: 0x01 GPS | 0x02 Cert | 0x04 Inv | 0x08 Idle][GPS][134B DeviceCert][4B invHash]', 'Presence heartbeat with opt-in AES-256-GCM GPS (~1.1 cm), 3-state LIVE/IDLE presence flag (0x08), netsplit inventory hash, and root-signed Ed25519 DeviceCert for 3-tier trust & spoof guard.'],
             ['5 · CLIP_TRANSCRIPT', '[1B textLen <= 160][UTF-8 caption] + opt [64B Ed25519 sig]', 'Transmitted 2× (40 ms apart, ~149 B signed) after CLIP_END for searchable Voice Feed captions, Pebble wrist HUD & lock-screen alerts.'],
             ['6 · LOCATION_PIN', '[4B latE7][4B lonE7][2B altM][1B labelLen <= 32][UTF-8 label] + opt [64B Ed25519 sig]', 'Signed encrypted rally pin broadcast 2× across rooms for instant plotting on the offline Crew Map & radar.'],
             ['7 · MEDIA_CHUNK', '[1B fmt|flags][2B chunkIdx][opt 2B targetSenderId][chunkBytes]', 'Dual-tier progressive images (WebP/AVIF/JPEG): <= 5 KB on SF7 (<= 2 KB SF10), <= 512 KB HD over IP uplink; strictly yields to live PTT.'],
@@ -112,8 +112,13 @@ export function ProtocolPage() {
             )
           </h2>
           <p className="mt-2 text-xs leading-relaxed text-[var(--yodel-text-secondary)]">
-            Zero-server offline pairing with explicit Crew Invite confirmation modal before any
-            local config changes. Scanning a Yodel QR opens:
+            Zero-server offline pairing with explicit confirmation modals before any local config
+            changes. Crews support <code className="rounded bg-[var(--yodel-panel)] px-1 py-0.5 font-mono text-[11px]">0–2</code>{' '}
+            peered Yodel Base Servers (primary + failover), plus air-gapped{' '}
+            <code className="rounded bg-[var(--yodel-panel)] px-1 py-0.5 font-mono text-[11px]">
+              yodel://enroll/v2
+            </code>{' '}
+            device enrollment QR links for private <code className="rounded bg-[var(--yodel-panel)] px-1 py-0.5 font-mono text-[11px]">LOCAL_ACCOUNTS</code> servers:
           </p>
           <pre className="mt-3 overflow-x-auto rounded-xl border border-[var(--yodel-border)] bg-[var(--yodel-bg)] p-3 font-mono text-[11px] text-[var(--yodel-live)]">
 {`yodel://crew/v1?p=<base64url({
