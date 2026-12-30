@@ -744,10 +744,10 @@ function FieldNodeTile({
 function Slide3TeamHomeBase() {
   return (
     <svg
-      viewBox="0 0 1120 356"
+      viewBox="0 0 1120 374"
       className="h-auto w-full"
       role="img"
-      aria-label="Full crew and Home Base topology: Four nodes across terrain, two communicating over 915 MHz LoRa and two over cellular wss:// backhaul, bridged by a self-hosted Yodel Home Base station with USB T1000-E gateway, Swarm NACK cache, and @scout AI bot"
+      aria-label="Full crew and Home Base topology: Four nodes across mixed 915 MHz LoRa and cellular wss:// transports all sharing one unified #main chat, bridged by a self-hosted Yodel Home Base station and @scout AI bot"
     >
       <defs>
         <marker id="s3-beacon" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
@@ -761,120 +761,191 @@ function Slide3TeamHomeBase() {
         </marker>
       </defs>
 
-      {/* LEFT PANEL: MIXED FIELD CREW */}
-      <rect x="16" y="14" width="544" height="302" rx="20" fill="var(--yodel-surface)" fillOpacity="0.4" stroke="var(--yodel-border)" strokeWidth="1.5" />
-      <text x="34" y="38" fill="var(--yodel-text-secondary)" fontSize="10.4" fontFamily="monospace" fontWeight="900" letterSpacing="0.8">
-        FIELD CREW · 4 NODES ACROSS MIXED TRANSPORTS
+      {/* LEFT PANEL: ONE UNIFIED #MAIN CHAT SPANNING ALL 4 NODES */}
+      <rect
+        x="16"
+        y="12"
+        width="544"
+        height="332"
+        rx="20"
+        fill="var(--yodel-surface)"
+        fillOpacity="0.45"
+        stroke="var(--yodel-repaired)"
+        strokeOpacity="0.6"
+        strokeWidth="1.8"
+      />
+      {/* Unified #main Chat Header Pill */}
+      <rect
+        x="30"
+        y="22"
+        width="216"
+        height="22"
+        rx="11"
+        fill="var(--yodel-repaired)"
+        fillOpacity="0.16"
+        stroke="var(--yodel-repaired)"
+        strokeOpacity="0.6"
+      />
+      <text x="138" y="36.5" textAnchor="middle" fill="var(--yodel-repaired)" fontSize="9.8" fontFamily="monospace" fontWeight="900" letterSpacing="0.7">
+        #MAIN · 1 SHARED CHAT (4/4)
+      </text>
+      <text x="546" y="36.5" textAnchor="end" fill="var(--yodel-text-secondary)" fontSize="9.5" fontFamily="monospace" fontWeight="700">
+        MIXED RF + CELL TRANSPORTS
       </text>
 
       {/* TOP SECTOR: OFF-GRID 915 MHz LORA */}
       <g>
-        <rect x="30" y="52" width="516" height="120" rx="16" fill="var(--yodel-bg)" stroke="var(--yodel-beacon)" strokeOpacity="0.52" strokeWidth="1.5" />
-        <text x="46" y="72" fill="var(--yodel-beacon)" fontSize="9.6" fontFamily="monospace" fontWeight="900">
-          OFF-GRID RIDGE · 915 MHz LORA PUCK-TO-PUCK
+        <rect x="30" y="54" width="516" height="114" rx="15" fill="var(--yodel-bg)" stroke="var(--yodel-beacon)" strokeOpacity="0.5" strokeWidth="1.4" />
+        <text x="44" y="72" fill="var(--yodel-beacon)" fontSize="9.4" fontFamily="monospace" fontWeight="900">
+          OFF-GRID RIDGE · 915 MHz LORA
+        </text>
+        <text x="532" y="72" textAnchor="end" fill="var(--yodel-repaired)" fontSize="9" fontFamily="monospace" fontWeight="800">
+          IN #MAIN
         </text>
 
-        <FieldNodeTile x={44} y={81} name="Node 1" badge="T1000-E RF" withPuck accent="var(--yodel-beacon)" />
+        <FieldNodeTile x={44} y={79} name="Node 1" badge="T1000-E RF" withPuck accent="var(--yodel-beacon)" />
 
-        <line x1="230" y1="122" x2="346" y2="122" stroke="var(--yodel-beacon)" strokeWidth="2.8" markerStart="url(#s3-beacon)" markerEnd="url(#s3-beacon)" />
-        <rect x="244" y="98" width="88" height="20" rx="10" fill="var(--yodel-beacon)" fillOpacity="0.18" stroke="var(--yodel-beacon)" strokeOpacity="0.6" />
-        <text x="288" y="112" textAnchor="middle" fill="var(--yodel-beacon)" fontSize="9.4" fontFamily="monospace" fontWeight="900">
+        <line x1="230" y1="120" x2="346" y2="120" stroke="var(--yodel-beacon)" strokeWidth="2.8" markerStart="url(#s3-beacon)" markerEnd="url(#s3-beacon)" />
+        <rect x="244" y="96" width="88" height="20" rx="10" fill="var(--yodel-beacon)" fillOpacity="0.18" stroke="var(--yodel-beacon)" strokeOpacity="0.6" />
+        <text x="288" y="110" textAnchor="middle" fill="var(--yodel-beacon)" fontSize="9.4" fontFamily="monospace" fontWeight="900">
           915 MHz RF
         </text>
 
-        <FieldNodeTile x={352} y={81} name="Node 2" badge="T1000-E RF" withPuck accent="var(--yodel-beacon)" />
+        <FieldNodeTile x={352} y={79} name="Node 2" badge="T1000-E RF" withPuck accent="var(--yodel-beacon)" />
       </g>
 
       {/* BOTTOM SECTOR: CELLULAR / WI-FI WSS */}
       <g>
-        <rect x="30" y="184" width="516" height="120" rx="16" fill="var(--yodel-bg)" stroke="var(--yodel-live)" strokeOpacity="0.52" strokeWidth="1.5" />
-        <text x="46" y="204" fill="var(--yodel-live)" fontSize="9.6" fontFamily="monospace" fontWeight="900">
-          LOWER SECTOR · CELLULAR / WI-FI WSS:// UPLINK
+        <rect x="30" y="178" width="516" height="114" rx="15" fill="var(--yodel-bg)" stroke="var(--yodel-live)" strokeOpacity="0.5" strokeWidth="1.4" />
+        <text x="44" y="196" fill="var(--yodel-live)" fontSize="9.4" fontFamily="monospace" fontWeight="900">
+          LOWER SECTOR · CELLULAR / WI-FI WSS://
+        </text>
+        <text x="532" y="196" textAnchor="end" fill="var(--yodel-repaired)" fontSize="9" fontFamily="monospace" fontWeight="800">
+          IN #MAIN
         </text>
 
-        <FieldNodeTile x={44} y={213} name="Node 3" badge="5G / WSS" withPuck={false} accent="var(--yodel-live)" />
+        <FieldNodeTile x={44} y={203} name="Node 3" badge="5G / WSS" withPuck={false} accent="var(--yodel-live)" />
 
-        <line x1="230" y1="254" x2="346" y2="254" stroke="var(--yodel-live)" strokeWidth="2.6" strokeDasharray="5 4" markerStart="url(#s3-live)" markerEnd="url(#s3-live)" />
-        <rect x="246" y="230" width="84" height="20" rx="10" fill="var(--yodel-live)" fillOpacity="0.16" stroke="var(--yodel-live)" strokeOpacity="0.6" />
-        <text x="288" y="244" textAnchor="middle" fill="var(--yodel-live)" fontSize="9.4" fontFamily="monospace" fontWeight="900">
+        <line x1="230" y1="244" x2="346" y2="244" stroke="var(--yodel-live)" strokeWidth="2.6" strokeDasharray="5 4" markerStart="url(#s3-live)" markerEnd="url(#s3-live)" />
+        <rect x="246" y="220" width="84" height="20" rx="10" fill="var(--yodel-live)" fillOpacity="0.16" stroke="var(--yodel-live)" strokeOpacity="0.6" />
+        <text x="288" y="234" textAnchor="middle" fill="var(--yodel-live)" fontSize="9.4" fontFamily="monospace" fontWeight="900">
           WSS:// IP
         </text>
 
-        <FieldNodeTile x={352} y={213} name="Node 4" badge="5G / WSS" withPuck={false} accent="var(--yodel-live)" />
+        <FieldNodeTile x={352} y={203} name="Node 4" badge="5G / WSS" withPuck={false} accent="var(--yodel-live)" />
       </g>
 
-      {/* CENTER BRIDGE LANES */}
+      {/* UNIFIED SHARED CHAT SYNC BAR INSIDE THE LEFT PANEL */}
+      <rect
+        x="30"
+        y="302"
+        width="516"
+        height="30"
+        rx="10"
+        fill="var(--yodel-repaired)"
+        fillOpacity="0.12"
+        stroke="var(--yodel-repaired)"
+        strokeOpacity="0.5"
+      />
+      <text x="288" y="321" textAnchor="middle" fill="var(--yodel-text)" fontSize="10.4" fontFamily="monospace" fontWeight="900">
+        SHARED #MAIN STREAM: Node 1 ⇄ Node 2 ⇄ Node 3 ⇄ Node 4 ⇄ @scout
+      </text>
+
+      {/* CENTER BRIDGE LANES (CONVERGING INTO HOME BASE #MAIN BRIDGE) */}
       <g>
-        <line x1="568" y1="112" x2="714" y2="112" stroke="var(--yodel-beacon)" strokeWidth="3" markerStart="url(#s3-beacon)" markerEnd="url(#s3-beacon)" />
-        <rect x="577" y="82" width="128" height="24" rx="12" fill="var(--yodel-surface)" stroke="var(--yodel-beacon)" strokeWidth="1.6" />
-        <text x="641" y="98" textAnchor="middle" fill="var(--yodel-beacon)" fontSize="9.5" fontFamily="monospace" fontWeight="900">
-          LONG-RANGE LORA
+        <line x1="566" y1="114" x2="714" y2="114" stroke="var(--yodel-beacon)" strokeWidth="3" markerStart="url(#s3-beacon)" markerEnd="url(#s3-beacon)" />
+        <rect x="577" y="84" width="128" height="24" rx="12" fill="var(--yodel-surface)" stroke="var(--yodel-beacon)" strokeWidth="1.6" />
+        <text x="641" y="100" textAnchor="middle" fill="var(--yodel-beacon)" fontSize="9.5" fontFamily="monospace" fontWeight="900">
+          #MAIN · LORA RF
         </text>
-        <text x="641" y="132" textAnchor="middle" fill="var(--yodel-text-secondary)" fontSize="9.8" fontFamily="monospace">
+        <text x="641" y="134" textAnchor="middle" fill="var(--yodel-text-secondary)" fontSize="9.6" fontFamily="monospace">
           Roof Yagi / Relay
         </text>
 
-        <line x1="568" y1="244" x2="714" y2="244" stroke="var(--yodel-live)" strokeWidth="2.8" strokeDasharray="6 4" markerStart="url(#s3-live)" markerEnd="url(#s3-live)" />
-        <rect x="582" y="214" width="118" height="24" rx="12" fill="var(--yodel-surface)" stroke="var(--yodel-live)" strokeWidth="1.6" />
-        <text x="641" y="230" textAnchor="middle" fill="var(--yodel-live)" fontSize="9.5" fontFamily="monospace" fontWeight="900">
-          CELL / WSS://
+        <line x1="566" y1="238" x2="714" y2="238" stroke="var(--yodel-live)" strokeWidth="2.8" strokeDasharray="6 4" markerStart="url(#s3-live)" markerEnd="url(#s3-live)" />
+        <rect x="580" y="208" width="122" height="24" rx="12" fill="var(--yodel-surface)" stroke="var(--yodel-live)" strokeWidth="1.6" />
+        <text x="641" y="224" textAnchor="middle" fill="var(--yodel-live)" fontSize="9.5" fontFamily="monospace" fontWeight="900">
+          #MAIN · WSS://
         </text>
-        <text x="641" y="264" textAnchor="middle" fill="var(--yodel-text-secondary)" fontSize="9.8" fontFamily="monospace">
+        <text x="641" y="258" textAnchor="middle" fill="var(--yodel-text-secondary)" fontSize="9.6" fontFamily="monospace">
           TLS Encrypted
         </text>
       </g>
 
       {/* RIGHT PANEL: SELF-HOSTED YODEL HOME BASE */}
-      <g transform="translate(722, 14)">
-        <rect x="0" y="0" width="382" height="302" rx="20" fill="var(--yodel-surface)" stroke="var(--yodel-repaired)" strokeOpacity="0.75" strokeWidth="2" />
+      <g transform="translate(722, 12)">
+        <rect x="0" y="0" width="382" height="332" rx="20" fill="var(--yodel-surface)" stroke="var(--yodel-repaired)" strokeOpacity="0.75" strokeWidth="2" />
 
-        <rect x="20" y="16" width="42" height="42" rx="12" fill="var(--yodel-repaired)" fillOpacity="0.14" stroke="var(--yodel-repaired)" strokeOpacity="0.55" />
-        <path d="M 30 39 L 41 28 L 52 39 M 33 37 V 48 H 49 V 37" fill="none" stroke="var(--yodel-repaired)" strokeWidth="2.2" strokeLinejoin="round" />
-        <text x="74" y="34" fill="var(--yodel-text)" fontSize="15.5" fontWeight="900">
+        <rect x="20" y="18" width="42" height="42" rx="12" fill="var(--yodel-repaired)" fillOpacity="0.14" stroke="var(--yodel-repaired)" strokeOpacity="0.55" />
+        <path d="M 30 41 L 41 30 L 52 41 M 33 39 V 50 H 49 V 39" fill="none" stroke="var(--yodel-repaired)" strokeWidth="2.2" strokeLinejoin="round" />
+        <text x="74" y="36" fill="var(--yodel-text)" fontSize="15.5" fontWeight="900">
           Yodel Home Base
         </text>
-        <text x="74" y="51" fill="var(--yodel-repaired)" fontSize="9.6" fontFamily="monospace" fontWeight="800">
-          DJANGO YODEL-BASE · BRIDGE · BOTS
+        <text x="74" y="53" fill="var(--yodel-repaired)" fontSize="9.6" fontFamily="monospace" fontWeight="800">
+          UNITES RF + CELL INTO 1 #MAIN CHAT
         </text>
 
-        <g transform="translate(20, 72)">
-          <rect x="0" y="0" width="152" height="68" rx="14" fill="var(--yodel-bg)" stroke="var(--yodel-beacon)" strokeOpacity="0.65" strokeWidth="1.5" />
-          <circle cx="20" cy="24" r="5.5" fill="var(--yodel-beacon)" />
-          <text x="33" y="28" fill="var(--yodel-text)" fontSize="12" fontWeight="900">USB LoRa Radio</text>
-          <text x="16" y="50" fill="var(--yodel-text-secondary)" fontSize="9.6" fontFamily="monospace">T1000-E Gateway</text>
+        <g transform="translate(20, 74)">
+          <rect x="0" y="0" width="152" height="66" rx="14" fill="var(--yodel-bg)" stroke="var(--yodel-beacon)" strokeOpacity="0.65" strokeWidth="1.5" />
+          <circle cx="20" cy="23" r="5.5" fill="var(--yodel-beacon)" />
+          <text x="33" y="27" fill="var(--yodel-text)" fontSize="12" fontWeight="900">USB LoRa Radio</text>
+          <text x="16" y="49" fill="var(--yodel-text-secondary)" fontSize="9.6" fontFamily="monospace">T1000-E Gateway</text>
 
-          <line x1="158" y1="34" x2="184" y2="34" stroke="var(--yodel-repaired)" strokeWidth="2.2" markerStart="url(#s3-cyan)" markerEnd="url(#s3-cyan)" />
+          <line x1="158" y1="33" x2="184" y2="33" stroke="var(--yodel-repaired)" strokeWidth="2.2" markerStart="url(#s3-cyan)" markerEnd="url(#s3-cyan)" />
 
-          <rect x="190" y="0" width="152" height="68" rx="14" fill="var(--yodel-bg)" stroke="var(--yodel-live)" strokeOpacity="0.65" strokeWidth="1.5" />
-          <circle cx="210" cy="24" r="5.5" fill="var(--yodel-live)" />
-          <text x="223" y="28" fill="var(--yodel-text)" fontSize="12" fontWeight="900">Packet Bridge</text>
-          <text x="206" y="50" fill="var(--yodel-text-secondary)" fontSize="9.6" fontFamily="monospace">RF ⇄ Cell + NACK</text>
+          <rect x="190" y="0" width="152" height="66" rx="14" fill="var(--yodel-bg)" stroke="var(--yodel-live)" strokeOpacity="0.65" strokeWidth="1.5" />
+          <circle cx="210" cy="23" r="5.5" fill="var(--yodel-live)" />
+          <text x="223" y="27" fill="var(--yodel-text)" fontSize="12" fontWeight="900">#main Bridge</text>
+          <text x="206" y="49" fill="var(--yodel-text-secondary)" fontSize="9.6" fontFamily="monospace">RF ⇄ WSS + NACK</text>
         </g>
 
-        <g transform="translate(20, 156)">
-          <rect x="0" y="0" width="342" height="128" rx="16" fill="var(--yodel-bg)" stroke="var(--yodel-repairing)" strokeOpacity="0.72" strokeWidth="1.8" />
-          <circle cx="24" cy="27" r="10.5" fill="var(--yodel-repairing)" fillOpacity="0.2" stroke="var(--yodel-repairing)" strokeWidth="1.6" />
-          <circle cx="24" cy="27" r="3.8" fill="var(--yodel-repairing)" />
-          <text x="44" y="26" fill="var(--yodel-repairing)" fontSize="10.6" fontFamily="monospace" fontWeight="900">
-            AI AGENT · @SCOUT WEATHER
+        {/* Compact AI Agent Row (no noisy quote bubble) */}
+        <g transform="translate(20, 154)">
+          <rect x="0" y="0" width="342" height="54" rx="14" fill="var(--yodel-bg)" stroke="var(--yodel-repairing)" strokeOpacity="0.65" strokeWidth="1.6" />
+          <circle cx="26" cy="27" r="10" fill="var(--yodel-repairing)" fillOpacity="0.2" stroke="var(--yodel-repairing)" strokeWidth="1.6" />
+          <circle cx="26" cy="27" r="3.6" fill="var(--yodel-repairing)" />
+          <text x="46" y="24" fill="var(--yodel-repairing)" fontSize="10.8" fontFamily="monospace" fontWeight="900">
+            AI AGENT · @SCOUT
           </text>
-          <rect x="242" y="15" width="84" height="22" rx="11" fill="var(--yodel-repaired)" fillOpacity="0.16" stroke="var(--yodel-repaired)" strokeOpacity="0.55" />
-          <text x="284" y="29.5" textAnchor="middle" fill="var(--yodel-repaired)" fontSize="9.4" fontFamily="monospace" fontWeight="900">
-            #MAIN BOT
+          <text x="46" y="40" fill="var(--yodel-text-secondary)" fontSize="9.6" fontFamily="monospace">
+            Weather · GPS · Missed-clip recaps
+          </text>
+          <rect x="256" y="16" width="72" height="22" rx="11" fill="var(--yodel-repaired)" fillOpacity="0.16" stroke="var(--yodel-repaired)" strokeOpacity="0.55" />
+          <text x="292" y="30.5" textAnchor="middle" fill="var(--yodel-repaired)" fontSize="9.2" fontFamily="monospace" fontWeight="900">
+            #MAIN / DM
+          </text>
+        </g>
+
+        {/* Unified 1-Chat Room Hub */}
+        <g transform="translate(20, 222)">
+          <rect x="0" y="0" width="342" height="90" rx="14" fill="var(--yodel-repaired)" fillOpacity="0.1" stroke="var(--yodel-repaired)" strokeOpacity="0.65" strokeWidth="1.6" />
+          <text x="16" y="24" fill="var(--yodel-repaired)" fontSize="10" fontFamily="monospace" fontWeight="900" letterSpacing="0.7">
+            #MAIN · 1 SHARED CHANNEL (ALL 4 NODES)
+          </text>
+          <text x="16" y="42" fill="var(--yodel-text-secondary)" fontSize="9.6" fontFamily="monospace">
+            Every voice clip &amp; transcript syncs across RF + 5G:
           </text>
 
-          <rect x="14" y="48" width="314" height="64" rx="12" fill="var(--yodel-surface)" stroke="var(--yodel-border)" strokeWidth="1.2" />
-          <text x="26" y="73" fill="var(--yodel-text)" fontSize="11.5" fontStyle="italic" fontWeight="700">
-            “Ridge winds SW 26 kt · 24°F · heavy squall
-          </text>
-          <text x="26" y="95" fill="var(--yodel-text)" fontSize="11.5" fontStyle="italic" fontWeight="700">
-            at 15:00 — broadcast to all 4 field nodes.”
-          </text>
+          {/* 4 Participant Pills + Bot Pill */}
+          <rect x="16" y="54" width="60" height="22" rx="6" fill="var(--yodel-bg)" stroke="var(--yodel-beacon)" strokeOpacity="0.7" />
+          <text x="46" y="68.5" textAnchor="middle" fill="var(--yodel-beacon)" fontSize="9.2" fontFamily="monospace" fontWeight="900">Node 1</text>
+
+          <rect x="82" y="54" width="60" height="22" rx="6" fill="var(--yodel-bg)" stroke="var(--yodel-beacon)" strokeOpacity="0.7" />
+          <text x="112" y="68.5" textAnchor="middle" fill="var(--yodel-beacon)" fontSize="9.2" fontFamily="monospace" fontWeight="900">Node 2</text>
+
+          <rect x="148" y="54" width="60" height="22" rx="6" fill="var(--yodel-bg)" stroke="var(--yodel-live)" strokeOpacity="0.7" />
+          <text x="178" y="68.5" textAnchor="middle" fill="var(--yodel-live)" fontSize="9.2" fontFamily="monospace" fontWeight="900">Node 3</text>
+
+          <rect x="214" y="54" width="60" height="22" rx="6" fill="var(--yodel-bg)" stroke="var(--yodel-live)" strokeOpacity="0.7" />
+          <text x="244" y="68.5" textAnchor="middle" fill="var(--yodel-live)" fontSize="9.2" fontFamily="monospace" fontWeight="900">Node 4</text>
+
+          <rect x="280" y="54" width="48" height="22" rx="6" fill="var(--yodel-bg)" stroke="var(--yodel-repairing)" strokeOpacity="0.7" />
+          <text x="304" y="68.5" textAnchor="middle" fill="var(--yodel-repairing)" fontSize="8.8" fontFamily="monospace" fontWeight="900">@scout</text>
         </g>
       </g>
 
-      <text x="560" y="342" textAnchor="middle" fill="var(--yodel-text-secondary)" fontSize="10.8" fontFamily="monospace">
-        All 4 nodes share one encrypted #MAIN room — 915 MHz RF, wss:// backhaul, and Home Base AI stay in sync
+      <text x="560" y="364" textAnchor="middle" fill="var(--yodel-text-secondary)" fontSize="10.6" fontFamily="monospace">
+        One encrypted #main channel — any voice clip or transcript from RF, 5G, or @scout reaches all 4 clients
       </text>
     </svg>
   );

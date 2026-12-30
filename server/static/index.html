@@ -609,7 +609,7 @@
   <div class="app">
     <header class="topbar">
       <div class="brand">
-        <svg width="38" height="38" viewBox="0 0 128 128" fill="none" aria-label="Yodel Logo">
+        <svg width="36" height="36" viewBox="0 0 128 128" fill="none" aria-label="Yodel Logo">
           <rect x="4" y="4" width="120" height="120" rx="28" fill="#FF6A2B"/>
           <path d="M41 44C47.5 36.8 55.3 33 64 33C72.7 33 80.5 36.8 87 44" stroke="#0B1016" stroke-width="7.5" stroke-linecap="round"/>
           <path d="M51 54.5C54.8 50.2 59.2 48 64 48C68.8 48 73.2 50.2 77 54.5" stroke="#0B1016" stroke-width="7.5" stroke-linecap="round"/>
@@ -618,27 +618,23 @@
           <path d="M82 82L103 106H68.5V94.5L82 82Z" fill="#0B1016"/>
         </svg>
         <div>
-          <div class="brand-title" id="serverTitle">YODEL BASE</div>
-          <div class="brand-sub">VOICE MESH RADIO · LIBOPUS 8K · AES-256-GCM</div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <div class="brand-title" id="serverTitle">YODEL BASE</div>
+            <div id="statusPill" class="pill"><span class="dot"></span><span>CONNECTING…</span></div>
+          </div>
+          <div class="brand-sub">VOICE MESH RADIO · ENCRYPTED CREW CONSOLE</div>
         </div>
       </div>
 
       <div class="top-controls">
-        <div id="statusPill" class="pill"><span class="dot"></span><span>CONNECTING…</span></div>
-        <div id="sttPill" class="pill stt">STT: LOADING…</div>
         <div id="presenceSeg" class="presence-seg" role="group" aria-label="Crew Participation Mode">
           <button type="button" class="presence-opt active-live" data-presence="LIVE" title="Live voice: auto-play ON, active in roster">● LIVE</button>
           <button type="button" class="presence-opt" data-presence="IDLE" title="Idle spectate: auto-play OFF, greyed out in roster, read & replay feed">○ IDLE</button>
           <button type="button" class="presence-opt" data-presence="DISCONNECTED" title="Disconnect WebSocket and leave online roster">⭘ OFFLINE</button>
         </div>
-        <button id="botsBtn" class="icon-btn" title="DM-first django-ergo bots (@scout, @ergo) & crew bindings">🤖 BOTS</button>
-        <button id="setupBtn" class="icon-btn" title="Server readiness, phone onboarding & enrollment QR">🚀 SETUP</button>
-        <button id="qrBtn" class="icon-btn" title="Show scannable Crew QR with server name & key">📱 CREW QR</button>
-        <button id="cuesBtn" class="icon-btn ok" title="Toggle radio start/stop audio cues">🔔 CUES</button>
-        <button id="themeBtn" class="icon-btn" title="Toggle Dark / Daylight mode">☀ DAYLIGHT</button>
-        <span id="userBadge" class="pill" style="display:none"></span>
-        <a id="adminLink" href="/admin/" class="icon-btn" style="display:none;text-decoration:none">⚙ ADMIN</a>
-        <a id="logoutLink" href="/logout/" class="icon-btn" style="display:none;text-decoration:none">LOGOUT</a>
+        <button id="botsBtn" class="icon-btn" title="DM & channel bots (@scout, @ergo)">🤖 Bots</button>
+        <button id="qrBtn" class="icon-btn" title="Show scannable Crew Join QR">📱 Join QR</button>
+        <button id="openSettingsBtn" class="icon-btn" title="Callsign, crew key, audio cues, theme & account">⚙ Settings</button>
       </div>
     </header>
 
@@ -696,24 +692,6 @@
               <button id="beaconBtn" class="qbtn">📡 BEACON</button>
             </div>
             <input id="photoFile" type="file" accept="image/*" style="display:none" />
-          </div>
-        </section>
-
-        <section class="card">
-          <div class="sec-label" style="cursor:pointer" id="settingsToggle">
-            <span>CREW KEY & IDENTITY</span>
-            <span id="topicShort" style="color:var(--cyan)">▾</span>
-          </div>
-          <div id="settingsBody" class="settings-grid">
-            <div>
-              <label>Callsign</label>
-              <input id="callsign" value="BASE-DESK" maxlength="16" />
-            </div>
-            <div>
-              <label>Crew Passphrase (E2E AES-256-GCM)</label>
-              <input id="passphrase" value="open-mesh" />
-            </div>
-            <button id="connectBtn" class="primary-btn">APPLY & SYNC CREW</button>
           </div>
         </section>
       </div>
@@ -785,6 +763,54 @@
 
   <div id="lightbox" class="lightbox" onclick="this.classList.remove('open')">
     <img id="lightboxImg" src="" alt="Crew photo" />
+  </div>
+
+  <!-- Settings Modal (Callsign, Masked Crew Key, Audio Cues, Theme, Setup & Account) -->
+  <div id="settingsModal" class="lightbox" onclick="if(event.target===this)closeSettingsModal()">
+    <div style="background:var(--surface);border:1px solid var(--border);border-radius:18px;padding:22px;max-width:460px;width:92%;display:flex;flex-direction:column;gap:16px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+        <div>
+          <div style="font-weight:900;font-size:15px">Console Settings</div>
+          <div style="font-family:ui-monospace,monospace;font-size:10.5px;color:var(--muted)" id="topicShort">Encrypted crew identity &amp; preferences</div>
+        </div>
+        <button type="button" class="icon-btn" onclick="closeSettingsModal()">✕</button>
+      </div>
+
+      <div id="settingsBody" class="settings-grid">
+        <div>
+          <label for="callsign">Callsign (Console Display Name)</label>
+          <input id="callsign" value="BASE-DESK" maxlength="16" autocomplete="off" />
+        </div>
+        <div>
+          <label for="passphrase">Crew Passphrase (E2E AES-256-GCM · Hidden)</label>
+          <div style="display:flex;gap:6px;align-items:center">
+            <input id="passphrase" type="password" value="open-mesh" autocomplete="off" spellcheck="false" style="flex:1" />
+            <button type="button" id="togglePassBtn" class="icon-btn" style="padding:8px 10px;white-space:nowrap" onclick="togglePassphraseVisibility()">SHOW</button>
+          </div>
+        </div>
+        <button id="connectBtn" class="primary-btn">APPLY &amp; SYNC CREW</button>
+      </div>
+
+      <div style="border-top:1px solid var(--border);padding-top:14px;display:flex;flex-direction:column;gap:10px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+          <span style="font-family:ui-monospace,monospace;font-size:10.5px;font-weight:800;color:var(--muted)">CONSOLE &amp; AUDIO</span>
+          <div id="sttPill" class="pill stt">STT: LOADING…</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button id="cuesBtn" class="icon-btn ok" title="Toggle radio start/stop audio cues">🔔 CUES</button>
+          <button id="themeBtn" class="icon-btn" title="Toggle Dark / Daylight mode">☀ DAYLIGHT</button>
+          <button id="setupBtn" class="icon-btn" title="Server readiness, phone onboarding &amp; enrollment QR">🚀 SERVER SETUP</button>
+        </div>
+      </div>
+
+      <div style="border-top:1px solid var(--border);padding-top:14px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <span id="userBadge" class="pill" style="display:none"></span>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-left:auto">
+          <a id="adminLink" href="/admin/" class="icon-btn" style="display:none;text-decoration:none">⚙ ADMIN</a>
+          <a id="logoutLink" href="/logout/" class="icon-btn" style="display:none;text-decoration:none">LOGOUT</a>
+        </div>
+      </div>
+    </div>
   </div>
 
   <div id="qrModal" class="lightbox" onclick="if(event.target===this)this.classList.remove('open')">
@@ -1153,7 +1179,10 @@ window.mintPhoneEnrollmentQr = async function mintPhoneEnrollmentQr() {
   }
 };
 
-document.getElementById('setupBtn').onclick = openSetupModal;
+document.getElementById('setupBtn').onclick = () => {
+  closeSettingsModal();
+  openSetupModal();
+};
 if (_urlParams.get('setup') === '1' || (_urlParams.get('nosetup') !== '1' && !localStorage.getItem('yodel_console_onboarded'))) {
   setTimeout(() => { openSetupModal(); }, 280);
 }
@@ -2240,10 +2269,34 @@ window.addEventListener('pointerup', () => stopPtt());
 window.addEventListener('keydown', (e) => { if (e.code === 'Space' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) { e.preventDefault(); startPtt(); } });
 window.addEventListener('keyup', (e) => { if (e.code === 'Space') stopPtt(); });
 
-// Collapsible settings
-document.getElementById('settingsToggle').onclick = () => {
-  const body = document.getElementById('settingsBody');
-  body.style.display = body.style.display === 'none' ? 'flex' : 'none';
+// Settings Modal + Masked Passphrase Toggle
+function openSettingsModal() {
+  const passEl = document.getElementById('passphrase');
+  const toggleBtn = document.getElementById('togglePassBtn');
+  if (passEl) passEl.type = 'password';
+  if (toggleBtn) toggleBtn.textContent = 'SHOW';
+  document.getElementById('settingsModal').classList.add('open');
+}
+function closeSettingsModal() {
+  const passEl = document.getElementById('passphrase');
+  const toggleBtn = document.getElementById('togglePassBtn');
+  if (passEl) passEl.type = 'password';
+  if (toggleBtn) toggleBtn.textContent = 'SHOW';
+  document.getElementById('settingsModal').classList.remove('open');
+}
+function togglePassphraseVisibility() {
+  const passEl = document.getElementById('passphrase');
+  const toggleBtn = document.getElementById('togglePassBtn');
+  if (!passEl || !toggleBtn) return;
+  const showing = passEl.type === 'text';
+  passEl.type = showing ? 'password' : 'text';
+  toggleBtn.textContent = showing ? 'SHOW' : 'HIDE';
+}
+document.getElementById('openSettingsBtn').onclick = openSettingsModal;
+const origConnectBtnHandler = document.getElementById('connectBtn').onclick;
+document.getElementById('connectBtn').onclick = () => {
+  if (typeof origConnectBtnHandler === 'function') origConnectBtnHandler();
+  closeSettingsModal();
 };
 
 // Refresh STT status periodically while model loads
