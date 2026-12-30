@@ -258,12 +258,14 @@ export function HomePage({ daylight }: { daylight: boolean }) {
               >
                 READ DOCS &amp; PROTOCOL
               </Link>
-              <Link
-                to="/device"
+              <a
+                href="https://yodelchat.com/pod"
+                target="_blank"
+                rel="noreferrer"
                 className="rounded-xl border border-[#ff6a2b]/60 bg-[#ff6a2b]/15 px-5 py-3 text-sm font-extrabold text-[#ff9366] backdrop-blur-sm transition hover:bg-[#ff6a2b]/25"
               >
-                YODEL POD · COMING SOON
-              </Link>
+                YODEL POD &amp; CLOUD ↗
+              </a>
             </div>
           </div>
 
@@ -434,12 +436,14 @@ export function HomePage({ daylight }: { daylight: boolean }) {
             </p>
           </div>
           <div className="mt-6">
-            <Link
-              to="/device"
+            <a
+              href="https://yodelchat.com/pod"
+              target="_blank"
+              rel="noreferrer"
               className="inline-flex items-center gap-2 rounded-xl bg-[var(--yodel-beacon)] px-4 py-2.5 text-xs font-black tracking-wider text-white uppercase hover:opacity-90"
             >
-              PREVIEW THE YODEL POD →
-            </Link>
+              VIEW YODEL POD ON YODELCHAT.COM ↗
+            </a>
           </div>
         </div>
       </section>

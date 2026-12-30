@@ -9,12 +9,13 @@ import { ProtocolPage } from './pages/ProtocolPage';
 import { assetUrl } from './utils/assetUrl';
 
 const NAV_ITEMS = [
-  { to: '/', label: 'Home' },
+  { to: '/', label: 'Overview' },
   { to: '/build', label: 'Build DIY' },
   { to: '/docs', label: 'Docs' },
   { to: '/protocol', label: 'Protocol' },
-  { to: '/device', label: 'Yodel Pod', badge: 'SOON' },
 ];
+
+const YODEL_CLOUD_URL = 'https://yodelchat.com';
 
 export default function App() {
   const [daylight, setDaylight] = useState(() => {
@@ -64,13 +65,16 @@ export default function App() {
                 }
               >
                 <span>{item.label}</span>
-                {item.badge ? (
-                  <span className="rounded bg-[var(--yodel-beacon)]/20 px-1.5 py-0.5 font-mono text-[9px] font-black tracking-wider text-[var(--yodel-beacon)]">
-                    {item.badge}
-                  </span>
-                ) : null}
               </NavLink>
             ))}
+            <a
+              href={YODEL_CLOUD_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="ml-1 inline-flex items-center gap-1 rounded-lg border border-[var(--yodel-beacon)]/40 bg-[var(--yodel-beacon)]/10 px-3 py-1.5 text-sm font-extrabold text-[var(--yodel-beacon)] transition hover:bg-[var(--yodel-beacon)]/20"
+            >
+              YodelChat.com ↗
+            </a>
           </nav>
 
           <button
@@ -100,6 +104,14 @@ export default function App() {
               {item.label}
             </NavLink>
           ))}
+          <a
+            href={YODEL_CLOUD_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="shrink-0 rounded-lg bg-[var(--yodel-beacon)]/15 px-2.5 py-1 text-xs font-extrabold text-[var(--yodel-beacon)]"
+          >
+            YodelChat.com ↗
+          </a>
         </nav>
       </header>
 
