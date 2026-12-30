@@ -15,9 +15,9 @@ interface SamplePoint {
 
 const SAMPLE_PEERS: SamplePoint[] = [
   {
-    id: 'audrey',
+    id: 'kira',
     kind: 'peer',
-    label: 'AUDREY',
+    label: 'KIRA',
     dxM: 344,
     dyM: 389,
     altDeltaM: 38,
@@ -91,7 +91,7 @@ export function CrewGpsProtocolDemo() {
   const wireInfo = useMemo(() => {
     const encoder = new TextEncoder();
     if (packetMode === 'BEACON_GPS') {
-      const name = 'AUDREY';
+      const name = 'KIRA';
       const nameBytes = Array.from(encoder.encode(name));
       const base = [94, nameBytes.length, ...nameBytes];
       const latE7 = Math.round(SAMPLE_PEERS[0].lat * 1e7);
@@ -249,7 +249,7 @@ export function CrewGpsProtocolDemo() {
                   {includeGps &&
                     SAMPLE_PEERS.map((peer) => {
                       const pt = project(peer.dxM, peer.dyM);
-                      const dimmed = peer.id === 'audrey' && isIdle;
+                      const dimmed = peer.id === 'kira' && isIdle;
                       return (
                         <g key={peer.id} opacity={dimmed ? 0.5 : 1}>
                           <circle

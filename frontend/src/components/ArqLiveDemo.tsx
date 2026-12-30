@@ -245,7 +245,7 @@ export function ArqLiveDemo() {
                     </div>
                     <div>
                       <div className="flex items-center gap-2">
-                        <span className="text-sm font-black text-[var(--yodel-text)]">AUDREY</span>
+                        <span className="text-sm font-black text-[var(--yodel-text)]">KIRA</span>
                         <span className="rounded border border-[var(--yodel-repaired)]/40 bg-[var(--yodel-repaired)]/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[var(--yodel-repaired)]">
                           ♪ E-C
                         </span>

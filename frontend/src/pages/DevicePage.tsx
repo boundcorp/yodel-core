@@ -150,7 +150,7 @@ export function DevicePage() {
               <rect x="54" y="60" width="112" height="58" rx="10" fill="#DCE4E0" stroke="#38BDF8" strokeWidth="2" />
               <text x="61" y="74" fill="#0B1016" fontSize="9" fontFamily="monospace" fontWeight="900">#MAIN · LIVE</text>
               <text x="140" y="74" fill="#047857" fontSize="8" fontFamily="monospace" fontWeight="900">94%</text>
-              <text x="61" y="89" fill="#0B1016" fontSize="8.5" fontFamily="monospace" fontWeight="800">AUDREY · 1-HOP</text>
+              <text x="61" y="89" fill="#0B1016" fontSize="8.5" fontFamily="monospace" fontWeight="800">KIRA · 1-HOP</text>
               <text x="61" y="101" fill="#334155" fontSize="7.5" fontFamily="monospace" fontWeight="700">“Regroup at ridge”</text>
               <text x="61" y="112" fill="#C23B06" fontSize="7.5" fontFamily="monospace" fontWeight="900">◆ PIN 250m NE</text>
 

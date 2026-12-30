@@ -106,4 +106,4 @@ Measured directly against the vendored C/C++ production pipeline (`yodel_hpf.h` 
 - **Pebble SDK 3/4 `messageKeys` Array (`pebble/package.json` → auto-assigned `10000..10005`):**
   - **Watch → Phone:** `KEY_COMMAND (10000)` — `1=PTT_DOWN`, `2=PTT_UP` (priority-queued across `APP_MSG_BUSY`), `3=ASYNC_TOGGLE` *(reserved)*, `4=ROOM_NEXT`, `5=ROOM_PREV`, `6=REPLAY_LAST`, `7=MUTE_TOGGLE` (`Long-Down`).
   - **Phone → Watch:** `KEY_ROOM_NAME (10001)`, `KEY_STATUS_TEXT (10002)`, `KEY_UNREAD_COUNT (10003)`, `KEY_RSSI_DBM (10004)`, `KEY_CAPTION_TEXT (10005)`.
-- **Rally Pin Wrist Alerts:** Incoming encrypted `LOCATION_PIN (6)` packets format into UTF-8 byte-bounded distance + 8-point cardinal bearing (`PIN: Meet Point (252m NE - AUDREY)`) on `KEY_CAPTION_TEXT (10005)`; the watchapp fires a deduped `vibes_double_pulse()` on new `"PIN:"` or `"RX:"` alerts.
+- **Rally Pin Wrist Alerts:** Incoming encrypted `LOCATION_PIN (6)` packets format into UTF-8 byte-bounded distance + 8-point cardinal bearing (`PIN: Meet Point (252m NE - KIRA)`) on `KEY_CAPTION_TEXT (10005)`; the watchapp fires a deduped `vibes_double_pulse()` on new `"PIN:"` or `"RX:"` alerts.

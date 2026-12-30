@@ -55,7 +55,7 @@ flowchart TD
 sequenceDiagram
     participant Lee as Crew Owner (Lee)
     participant Srv as Yodel Base (Blind Relay)
-    participant New as New Member (Audrey)
+    participant New as New Member (Kira)
 
     New->>New: First launch: generate userEd25519 + deviceEd25519 in Keystore
     New->>New: Ask only: "What should your crew call you?"
@@ -66,7 +66,7 @@ sequenceDiagram
     New->>Srv: POST /api/auth/verify (Ed25519 sig over nonce)
     Srv-->>New: Short-lived session JWT + WebSocket access
     New->>Lee: Announce userPubKey (via Server or LoRa BEACON)
-    Lee->>Srv: Publish updated Owner-signed Roster (pins Audrey's key)
+    Lee->>Srv: Publish updated Owner-signed Roster (pins Kira's key)
 ```
 
 ### B. Desktop Browser QR Pairing (WhatsApp Web Model)

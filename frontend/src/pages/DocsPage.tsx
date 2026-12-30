@@ -652,7 +652,7 @@ pio run -e t1000e -e t1000e_relay
 ./scripts/verify_all.sh --firmware-uf2
 
 # Two-way encrypted UDP peer simulator (interoperates with Android):
-python3 scripts/peer_sim.py --target 127.0.0.1 --callsign AUDREY --drop-frames 2,5 --wait-nack 6`}
+python3 scripts/peer_sim.py --target 127.0.0.1 --callsign KIRA --drop-frames 2,5 --wait-nack 6`}
             />
           </section>
         </article>
