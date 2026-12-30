@@ -70,8 +70,8 @@ const BYO_SPEAKERS_MODES = [
     tag: 'BLUETOOTH · WITH PHONE',
     accent: 'text-[var(--yodel-live)] border-[var(--yodel-live)]/40 bg-[var(--yodel-live)]/10',
     title: 'Use Any Bluetooth Headset — Push PTT on Puck or Phone',
-    body: 'Prefer your own Bluetooth earbuds or helmet speakers? Keep any Bluetooth headset paired natively to your phone for uninterrupted stereo Spotify, and press the tactile PTT paddle on your Yodel Puck or phone whenever you want to speak. Zero always-on phone mic, zero robotic HFP mono drops.',
-    highlights: ['Native Stereo A2DP', 'Puck or Phone PTT', 'Zero Always-On Mic'],
+    body: 'Prefer your own Bluetooth earbuds or helmet speakers? Keep any Bluetooth headset paired natively to your phone for uninterrupted stereo Spotify, and press the tactile PTT paddle on your Yodel Puck or phone whenever you want to speak. Zero robotic HFP mono drops.',
+    highlights: ['Native Stereo A2DP', 'Puck or Phone PTT', 'Zero HFP Mono Drop'],
   },
   {
     tag: 'BLUETOOTH · PHONE-FREE',
