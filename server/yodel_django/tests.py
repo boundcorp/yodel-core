@@ -1599,3 +1599,59 @@ class DjangoErgoBotsAndDmFirstTests(TestCase):
         self.assertEqual(pin_rec.pin_label, "Base Camp")
         self.assertAlmostEqual(pin_rec.lat, 39.53, places=2)
         self.assertEqual(CrewMessageRecord.objects.filter(crew=offgrid).count(), 0)
+
+    def test_fast_openai_stt_api_and_hosted_online_crew_subscription(self):
+        import io
+        import math
+        import wave
+        import yodel_base
+        from django.contrib.auth import get_user_model
+        from yodel_django.background_stt import BackgroundSttBot
+        from yodel_django.models import Crew
+
+        # Generate 0.6s 440Hz tone @ 48 kHz mono int16 PCM (non-silent speech proxy)
+        sr = 48000
+        n_samples = int(sr * 0.6)
+        pcm48k = struct.pack(
+            f"<{n_samples}h",
+            *[int(12000 * math.sin(2 * math.pi * 440 * i / sr)) for i in range(n_samples)],
+        )
+
+        captured = {}
+        stt = yodel_base.LocalSttEngine()
+        stt.api_model = "gpt-4o-mini-transcribe"
+
+        def _fake_openai(wav_bytes: bytes, model: str) -> str:
+            captured["model"] = model
+            with wave.open(io.BytesIO(wav_bytes), "rb") as wf:
+                captured["channels"] = wf.getnchannels()
+                captured["rate"] = wf.getframerate()
+                captured["width"] = wf.getsampwidth()
+            return "Copy that, rolling into staging."
+
+        stt._api_transcriber = _fake_openai
+        stt.preload()
+        self.assertTrue(stt.fast_api_enabled)
+        self.assertEqual(stt.status, "ready:api:gpt-4o-mini-transcribe")
+        info = stt.provider_info()
+        self.assertTrue(info["fast"])
+        self.assertEqual(info["mode"], "api")
+
+        res = stt.transcribe_pcm48k(pcm48k)
+        self.assertIsNotNone(res)
+        self.assertFalse(res["unclear"])
+        self.assertEqual(res["provider"], "api")
+        self.assertEqual(res["text"], "Copy that, rolling into staging.")
+        self.assertEqual(captured, {"model": "gpt-4o-mini-transcribe", "channels": 1, "rate": 16000, "width": 2})
+
+        # Verify BackgroundSttBot auto-subscribes hosted ONLINE crews when enabled, leaving OFF_GRID blind
+        User = get_user_model()
+        owner = User.objects.create_user("stt_owner", "stt@example.com", "pass123456")
+        c_online = Crew.objects.create(slug="hosted-ops", name="Hosted Ops", crew_type=Crew.CREW_TYPE_ONLINE, owner=owner, passphrase="online-stt-key")
+        c_offgrid = Crew.objects.create(slug="rf-only", name="RF Only", crew_type=Crew.CREW_TYPE_OFF_GRID, owner=owner, passphrase="offgrid-blind-key")
+
+        bot = BackgroundSttBot(grace_sec=0.0)
+        count = bot.sync_from_django_db(None, include_hosted_online=True)
+        self.assertEqual(count, 1)
+        self.assertTrue(bot.is_topic_active(yodel_base.compute_crew_topic_hex(c_online.passphrase)))
+        self.assertFalse(bot.is_topic_active(yodel_base.compute_crew_topic_hex(c_offgrid.passphrase)))

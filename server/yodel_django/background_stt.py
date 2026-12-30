@@ -258,9 +258,20 @@ class BackgroundSttBot:
             epoch_key=epoch_key,
         ) is not None
 
-    def sync_from_django_db(self, bot_identity: Any) -> int:
-        """Hydrate active bot subscriptions from persisted CrewRosterEpoch rows at boot."""
-        from .models import CrewRosterEpoch
+    def mark_handled(self, topic: str, room_id: int, sender_id: int, clip_id: int) -> None:
+        """Prevent duplicate STT when another path (e.g. browser console TX) already transcribes this clip."""
+        ckey = (topic, room_id, sender_id, clip_id)
+        self._transcribed[ckey] = time.time()
+        self._release_clip(ckey)
+
+    def sync_from_django_db(self, bot_identity: Any, *, include_hosted_online: bool = False) -> int:
+        """
+        Hydrate active bot subscriptions from persisted CrewRosterEpoch rows at boot.
+        When `include_hosted_online=True` (e.g. Fast Server STT enabled by server host),
+        also subscribes hosted `ONLINE` crews automatically while leaving off-grid
+        blind-relay topics 100% blind.
+        """
+        from .models import Crew, CrewRosterEpoch
 
         count = 0
         for st in CrewRosterEpoch.objects.select_related("crew").filter(bot_stt_invited=True):
@@ -277,6 +288,13 @@ class BackgroundSttBot:
                 epoch_key=epoch_key,
             ):
                 count += 1
+
+        if include_hosted_online:
+            for c in Crew.objects.filter(crew_type=Crew.CREW_TYPE_ONLINE):
+                if not c.passphrase or c.slug.strip().lower() in self._topic_by_slug:
+                    continue
+                if self.register_crew(c.slug, key_epoch=0, passphrase=c.passphrase):
+                    count += 1
         return count
 
     def reset_all(self) -> None:

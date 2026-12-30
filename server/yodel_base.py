@@ -20,12 +20,17 @@ import base64
 import ctypes
 import hashlib
 import hmac
+import io
 import json
 import os
 import secrets
 import struct
 import threading
 import time
+import urllib.error
+import urllib.request
+import uuid
+import wave
 import zlib
 from collections import deque
 from dataclasses import dataclass, field
@@ -168,17 +173,105 @@ OPUS = NativeLibOpus()
 
 
 class LocalSttEngine:
-    """Offline CPU speech-to-text (faster-whisper int8) with normalization, hallucination filtering, and word-level confidence."""
+    """
+    Pluggable speech-to-text engine:
+    1. Fast OpenAI-compatible HTTP API (`YODEL_STT_API_KEY` or `OPENAI_API_KEY`, default
+       `https://api.openai.com/v1/audio/transcriptions` with `gpt-4o-mini-transcribe` — ~250–450 ms).
+    2. Automatic offline CPU fallback (`faster-whisper` int8, `beam_size=1`) when no API key is
+       configured or if the remote endpoint is unreachable.
+    """
+
+    DEFAULT_API_URL = "https://api.openai.com/v1/audio/transcriptions"
+    DEFAULT_API_MODEL = "gpt-4o-mini-transcribe"
 
     def __init__(self) -> None:
         self.model_name = os.environ.get("YODEL_STT_MODEL", "small.en")
         self.cache_dir = os.environ.get("YODEL_STT_CACHE", "/data/stt-models")
+        self.api_url = (os.environ.get("YODEL_STT_API_URL") or self.DEFAULT_API_URL).strip()
+        self.api_key = (os.environ.get("YODEL_STT_API_KEY") or os.environ.get("OPENAI_API_KEY") or "").strip()
+        self.api_model = (os.environ.get("YODEL_STT_API_MODEL") or self.DEFAULT_API_MODEL).strip()
+        try:
+            self.api_timeout = float(os.environ.get("YODEL_STT_API_TIMEOUT", "8.0") or "8.0")
+        except ValueError:
+            self.api_timeout = 8.0
+        self._api_transcriber = None  # injectable hook for tests: (wav_bytes, model) -> str
         self._model = None
         self._lock = threading.Lock()
-        self.status = "loading"
+        self.status = f"ready:api:{self.api_model}" if self.fast_api_enabled else "loading"
+
+    @property
+    def fast_api_enabled(self) -> bool:
+        return bool(self.api_key or self._api_transcriber is not None)
+
+    def provider_info(self) -> dict:
+        return {
+            "fast": self.fast_api_enabled,
+            "mode": "api" if self.fast_api_enabled else "local",
+            "model": self.api_model if self.fast_api_enabled else self.model_name,
+            "status": self.status,
+        }
 
     def preload(self) -> None:
+        if self.fast_api_enabled:
+            self.status = f"ready:api:{self.api_model}"
+            return
         threading.Thread(target=self._ensure_loaded, daemon=True).start()
+
+    @staticmethod
+    def _encode_wav_16k_mono(audio_16k_f32) -> bytes:
+        pcm16 = np.clip(audio_16k_f32 * 32767.0, -32768.0, 32767.0).astype("<i2").tobytes()
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(16000)
+            wf.writeframes(pcm16)
+        return buf.getvalue()
+
+    def _post_openai_compatible_stt(self, wav_bytes: bytes) -> Optional[str]:
+        if self._api_transcriber is not None:
+            return self._api_transcriber(wav_bytes, self.api_model)
+        if not self.api_key:
+            return None
+        boundary = f"----YodelSttBoundary{uuid.uuid4().hex}"
+        crlf = b"\r\n"
+        parts: list[bytes] = []
+
+        def add_field(name: str, val: str) -> None:
+            parts.append(
+                f"--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{val}\r\n".encode("utf-8")
+            )
+
+        add_field("model", self.api_model)
+        add_field("language", "en")
+        add_field("response_format", "json")
+        add_field("prompt", "Short push-to-talk voice radio clip.")
+        parts.append(
+            (
+                f"--{boundary}\r\n"
+                f'Content-Disposition: form-data; name="file"; filename="clip.wav"\r\n'
+                f"Content-Type: audio/wav\r\n\r\n"
+            ).encode("utf-8")
+            + wav_bytes
+            + crlf
+        )
+        parts.append(f"--{boundary}--\r\n".encode("utf-8"))
+        body = b"".join(parts)
+
+        req = urllib.request.Request(
+            self.api_url,
+            data=body,
+            headers={
+                "Authorization": f"Bearer {self.api_key}",
+                "Content-Type": f"multipart/form-data; boundary={boundary}",
+                "Accept": "application/json",
+                "User-Agent": "YodelBaseSTT/1.0",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=self.api_timeout) as resp:
+            payload = json.loads(resp.read().decode("utf-8") or "{}")
+        return str(payload.get("text") or "").strip()
 
     def _ensure_loaded(self):
         if self._model is not None:
@@ -205,9 +298,6 @@ class LocalSttEngine:
     def transcribe_pcm48k(self, pcm_bytes: bytes) -> Optional[dict]:
         if np is None or len(pcm_bytes) < 2880 * 2 * 3:
             return None
-        model = self._ensure_loaded()
-        if model is None:
-            return None
         try:
             samples = np.frombuffer(pcm_bytes, dtype=np.int16)
             trim = (len(samples) // 3) * 3
@@ -224,11 +314,41 @@ class LocalSttEngine:
             if gain > 1.05:
                 audio_16k = np.clip(audio_16k * gain, -1.0, 1.0)
 
+            # Fast OpenAI-compatible remote STT path (~250-450 ms)
+            if self.fast_api_enabled:
+                t0 = time.monotonic()
+                try:
+                    wav_bytes = self._encode_wav_16k_mono(audio_16k)
+                    text = (self._post_openai_compatible_stt(wav_bytes) or "").strip()
+                    latency_ms = int(round((time.monotonic() - t0) * 1000))
+                    low = text.lower().strip(".!?, ")
+                    if not low or low in ("thank you", "thanks for watching", "you", "bye", "mbc"):
+                        return {"unclear": True, "confidence": 0, "text": "", "wireText": "", "words": [], "provider": "api", "latencyMs": latency_ms}
+                    clean = text[:160]
+                    words = [{"w": tok, "p": 0.96, "unintelligible": False} for tok in clean.split()[:48]]
+                    return {
+                        "unclear": False,
+                        "confidence": 96,
+                        "lowConfidence": False,
+                        "text": clean,
+                        "wireText": clean,
+                        "words": words,
+                        "provider": "api",
+                        "model": self.api_model,
+                        "latencyMs": latency_ms,
+                    }
+                except Exception as api_err:
+                    print(f"[yodel-base] Fast STT API error (falling back to local CPU): {api_err}", flush=True)
+
+            model = self._ensure_loaded()
+            if model is None:
+                return None
+
             with self._lock:
                 segments, _ = model.transcribe(
                     audio_16k,
                     language="en",
-                    beam_size=3,
+                    beam_size=1,
                     vad_filter=True,
                     word_timestamps=True,
                     condition_on_previous_text=False,
@@ -634,9 +754,21 @@ async def deliver_wire_to_console(sess: ConsoleSession, wire: bytes) -> None:
 
 
 async def maybe_fallback_stt_for_rx_clip(sess: ConsoleSession, ckey: Tuple[int, int, int], callsign: str) -> None:
-    """Wait 2.0s for a phone's own on-device transcript; if missing, run local Yodel Base STT."""
+    """Wait briefly for background/device transcript; if missing, run server STT."""
     try:
-        await asyncio.sleep(2.0)
+        # When fast API STT is enabled, let BACKGROUND_STT handle hosted crews immediately (3.5s safety net);
+        # otherwise use a snappy 0.4s wait on fast API or 2.0s on local CPU.
+        wait_s = 2.0
+        try:
+            from yodel_django.background_stt import BACKGROUND_STT
+            if BACKGROUND_STT.is_topic_active(sess.topic):
+                wait_s = 3.5
+            elif STT.fast_api_enabled:
+                wait_s = 0.25
+        except Exception:
+            if STT.fast_api_enabled:
+                wait_s = 0.25
+        await asyncio.sleep(wait_s)
         if ckey in sess.transcribed_clips:
             sess.rx_clip_pcm.pop(ckey, None)
             return

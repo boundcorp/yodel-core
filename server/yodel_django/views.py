@@ -81,13 +81,22 @@ def _get_runtime_stats() -> dict:
         return {
             "opus": yodel_base.OPUS.available,
             "stt": yodel_base.STT.status,
+            "fastStt": yodel_base.STT.provider_info(),
             "topics": len(set(yodel_base.BROKER.raw_clients.keys()) | set(yodel_base.BROKER.console_clients.keys())),
             "rawClients": sum(len(v) for v in yodel_base.BROKER.raw_clients.values()),
             "consoleClients": sum(len(v) for v in yodel_base.BROKER.console_clients.values()),
             "packetsRelayed": yodel_base.BROKER.total_relayed,
         }
     except Exception:
-        return {"opus": False, "stt": "loading", "topics": 0, "rawClients": 0, "consoleClients": 0, "packetsRelayed": 0}
+        return {
+            "opus": False,
+            "stt": "loading",
+            "fastStt": {"fast": False, "mode": "local", "model": "small.en", "status": "loading"},
+            "topics": 0,
+            "rawClients": 0,
+            "consoleClients": 0,
+            "packetsRelayed": 0,
+        }
 
 
 def _default_console_url() -> str:
@@ -252,6 +261,7 @@ def onboarding_status_view(request: HttpRequest) -> JsonResponse:
                 "opusReady": bool(stats.get("opus")),
                 "sttReady": stt_status.startswith("ready"),
                 "sttStatus": stt_status,
+                "fastStt": stats.get("fastStt"),
                 "rfGatewayEnabled": bool(rf.get("enabled")),
                 "rfGatewayConnected": bool(rf.get("connected")),
                 "backgroundSttInvitedCrews": BACKGROUND_STT.active_topic_count,
@@ -289,6 +299,7 @@ def server_info_view(_request: HttpRequest) -> JsonResponse:
             "backgroundSttTopics": BACKGROUND_STT.active_topic_count,
             "rfGateway": RF_GATEWAY.status_dict(),
             "stt": stats["stt"],
+            "fastStt": stats.get("fastStt"),
             "opus": stats["opus"],
         }
     )

@@ -75,9 +75,20 @@ BACKGROUND_STT.configure_runtime(
     transcribe_pcm48k=yodel_base.STT.transcribe_pcm48k,
     broadcast_wire=lambda topic, wire: yodel_base.BROKER.broadcast_wire(topic, wire),
 )
+_online_stt_env = os.environ.get("YODEL_ONLINE_CREW_STT", "").strip().lower()
+_enable_online_stt = (
+    _online_stt_env in ("1", "true", "yes", "on")
+    if _online_stt_env
+    else yodel_base.STT.fast_api_enabled
+)
+if yodel_base.STT.fast_api_enabled:
+    BACKGROUND_STT.grace_sec = 0.0
 yodel_base.BROKER.add_wire_observer(BACKGROUND_STT.on_wire_packet)
-_bg_synced = BACKGROUND_STT.sync_from_django_db(_get_bot_identity())
-print(f"[yodel-base] phone-only background STT ready ({_bg_synced} invited crew(s); blind by default)", flush=True)
+_bg_synced = BACKGROUND_STT.sync_from_django_db(_get_bot_identity(), include_hosted_online=_enable_online_stt)
+print(
+    f"[yodel-base] background STT ready ({_bg_synced} crew(s), mode={'api:' + yodel_base.STT.api_model if yodel_base.STT.fast_api_enabled else 'local:' + yodel_base.STT.model_name}, grace={BACKGROUND_STT.grace_sec}s)",
+    flush=True,
+)
 
 _archived_crews = ONLINE_CREW_ARCHIVE.sync_from_db()
 yodel_base.BROKER.add_wire_observer(ONLINE_CREW_ARCHIVE.on_wire_packet)
@@ -410,6 +421,7 @@ async def _handle_console_ws(scope, receive, send):
                             "durationMs": dur_ms,
                         })
                         if sess.active_tx_pcm:
+                            BACKGROUND_STT.mark_handled(sess.topic, room_id, sess.sender_id, clip_id)
                             asyncio.create_task(yodel_base.transcribe_and_broadcast_tx(sess, room_id, clip_id, list(sess.active_tx_pcm)))
                     sess.active_clip_id = None
                     sess.active_tx_pcm = []
