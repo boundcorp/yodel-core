@@ -218,15 +218,41 @@ class LocalSttEngine:
         threading.Thread(target=self._ensure_loaded, daemon=True).start()
 
     @staticmethod
-    def _encode_wav_16k_mono(audio_16k_f32) -> bytes:
-        pcm16 = np.clip(audio_16k_f32 * 32767.0, -32768.0, 32767.0).astype("<i2").tobytes()
+    def _encode_wav_16k_mono_pcm16(pcm16_bytes: bytes) -> bytes:
         buf = io.BytesIO()
         with wave.open(buf, "wb") as wf:
             wf.setnchannels(1)
             wf.setsampwidth(2)
             wf.setframerate(16000)
-            wf.writeframes(pcm16)
+            wf.writeframes(pcm16_bytes)
         return buf.getvalue()
+
+    @staticmethod
+    def _encode_wav_16k_mono(audio_16k_f32) -> bytes:
+        pcm16 = np.clip(audio_16k_f32 * 32767.0, -32768.0, 32767.0).astype("<i2").tobytes()
+        return LocalSttEngine._encode_wav_16k_mono_pcm16(pcm16)
+
+    @staticmethod
+    def _prepare_16k_pcm_no_numpy(pcm_bytes: bytes) -> Optional[bytes]:
+        import array
+        import math
+
+        samples = array.array("h")
+        samples.frombytes(pcm_bytes[: (len(pcm_bytes) // 2) * 2])
+        trim = (len(samples) // 3) * 3
+        if trim < 4800:
+            return None
+        down = [(samples[i] + samples[i + 1] + samples[i + 2]) / (3.0 * 32768.0) for i in range(0, trim, 3)]
+        mean = sum(down) / len(down)
+        centered = [x - mean for x in down]
+        peak = max(abs(x) for x in centered)
+        rms = math.sqrt(sum(x * x for x in centered) / len(centered))
+        if peak < 0.015 or rms < 0.003:
+            return None
+        gain = min(10.0, 0.72 / peak) if peak > 0 else 1.0
+        scale = gain if gain > 1.05 else 1.0
+        out = array.array("h", (max(-32768, min(32767, int(x * scale * 32767.0))) for x in centered))
+        return out.tobytes()
 
     def _post_openai_compatible_stt(self, wav_bytes: bytes) -> Optional[str]:
         if self._api_transcriber is not None:
@@ -296,29 +322,40 @@ class LocalSttEngine:
             return self._model
 
     def transcribe_pcm48k(self, pcm_bytes: bytes) -> Optional[dict]:
-        if np is None or len(pcm_bytes) < 2880 * 2 * 3:
+        if len(pcm_bytes) < 2880 * 2 * 3:
+            return None
+        if np is None and not self.fast_api_enabled:
             return None
         try:
-            samples = np.frombuffer(pcm_bytes, dtype=np.int16)
-            trim = (len(samples) // 3) * 3
-            if trim < 4800:
-                return None
-            audio_16k = samples[:trim].reshape(-1, 3).mean(axis=1).astype(np.float32) / 32768.0
-            audio_16k -= float(np.mean(audio_16k))
-            peak = float(np.max(np.abs(audio_16k)))
-            rms = float(np.sqrt(np.mean(audio_16k * audio_16k)))
-            if peak < 0.015 or rms < 0.003:
-                return None
-            # Gentle peak normalization for arm's-length phone recordings (capped at 10x gain)
-            gain = min(10.0, 0.72 / peak)
-            if gain > 1.05:
-                audio_16k = np.clip(audio_16k * gain, -1.0, 1.0)
+            audio_16k = None
+            wav_bytes = None
+            if np is not None:
+                samples = np.frombuffer(pcm_bytes, dtype=np.int16)
+                trim = (len(samples) // 3) * 3
+                if trim < 4800:
+                    return None
+                audio_16k = samples[:trim].reshape(-1, 3).mean(axis=1).astype(np.float32) / 32768.0
+                audio_16k -= float(np.mean(audio_16k))
+                peak = float(np.max(np.abs(audio_16k)))
+                rms = float(np.sqrt(np.mean(audio_16k * audio_16k)))
+                if peak < 0.015 or rms < 0.003:
+                    return None
+                # Gentle peak normalization for arm's-length phone recordings (capped at 10x gain)
+                gain = min(10.0, 0.72 / peak)
+                if gain > 1.05:
+                    audio_16k = np.clip(audio_16k * gain, -1.0, 1.0)
+            else:
+                pcm16 = self._prepare_16k_pcm_no_numpy(pcm_bytes)
+                if pcm16 is None:
+                    return None
+                wav_bytes = self._encode_wav_16k_mono_pcm16(pcm16)
 
             # Fast OpenAI-compatible remote STT path (~250-450 ms)
             if self.fast_api_enabled:
                 t0 = time.monotonic()
                 try:
-                    wav_bytes = self._encode_wav_16k_mono(audio_16k)
+                    if wav_bytes is None:
+                        wav_bytes = self._encode_wav_16k_mono(audio_16k)
                     text = (self._post_openai_compatible_stt(wav_bytes) or "").strip()
                     latency_ms = int(round((time.monotonic() - t0) * 1000))
                     low = text.lower().strip(".!?, ")
@@ -340,6 +377,8 @@ class LocalSttEngine:
                 except Exception as api_err:
                     print(f"[yodel-base] Fast STT API error (falling back to local CPU): {api_err}", flush=True)
 
+            if np is None or audio_16k is None:
+                return None
             model = self._ensure_loaded()
             if model is None:
                 return None
