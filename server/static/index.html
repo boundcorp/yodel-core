@@ -323,6 +323,27 @@
       flex-shrink: 0;
     }
     .map-pill-alt { color: #9eb3c8; font-weight: 700; font-size: 10px; }
+    .map-pill.idle { opacity: 0.68; border-color: #94a3b8; }
+    .map-pill.idle .map-pill-dot { background: #94a3b8; box-shadow: none; }
+    .pin-composer {
+      display: none; flex-direction: column; gap: 8px;
+      margin-top: 8px; padding: 10px 12px; border-radius: 12px;
+      border: 1px solid var(--beacon); background: var(--bg);
+    }
+    .pin-composer.open { display: flex; }
+    .pin-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+    .pin-preset-btn {
+      padding: 4px 9px; border-radius: 999px; border: 1px solid var(--border);
+      background: var(--surface); color: var(--text); cursor: pointer;
+      font-family: ui-monospace, monospace; font-size: 10.5px; font-weight: 700;
+    }
+    .pin-preset-btn:hover { border-color: var(--beacon); color: var(--beacon); }
+    .pin-form-row { display: flex; gap: 8px; align-items: center; }
+    .pin-form-row input {
+      flex: 1; padding: 7px 10px; border-radius: 8px;
+      border: 1px solid var(--border); background: var(--surface);
+      color: var(--text); font-size: 12px;
+    }
     .filter-toggle { font-family: ui-monospace, monospace; font-size: 11px; color: var(--muted); display: flex; align-items: center; gap: 6px; cursor: pointer; }
     .filter-toggle input { width: auto; }
 
@@ -649,8 +670,25 @@
 
           <div id="mapWrap">
             <div id="map"></div>
+            <div id="pinComposer" class="pin-composer">
+              <div style="display:flex;justify-content:space-between;align-items:center;font-family:ui-monospace,monospace;font-size:10.5px;font-weight:800;color:var(--beacon)">
+                <span id="pinComposerTitle">📍 DROP ENCRYPTED RALLY PIN</span>
+                <span id="pinComposerCoords" style="color:var(--muted)"></span>
+              </div>
+              <div class="pin-presets">
+                <button type="button" class="pin-preset-btn" onclick="submitRallyPin('Meet Point')">Meet Point</button>
+                <button type="button" class="pin-preset-btn" onclick="submitRallyPin('Staging')">Staging</button>
+                <button type="button" class="pin-preset-btn" onclick="submitRallyPin('Hazard')">Hazard</button>
+                <button type="button" class="pin-preset-btn" onclick="submitRallyPin('Regroup')">Regroup</button>
+              </div>
+              <div class="pin-form-row">
+                <input id="pinLabelInput" type="text" maxlength="48" placeholder="Custom pin label…" onkeydown="if(event.key==='Enter')submitRallyPin()" />
+                <button type="button" class="icon-btn ok" onclick="submitRallyPin()">DROP PIN</button>
+                <button type="button" class="icon-btn" onclick="closePinComposer()">Cancel</button>
+              </div>
+            </div>
             <div class="map-hint">
-              <span>Click anywhere on the map to drop an encrypted Rally Pin to your crew.</span>
+              <span id="mapHintText">Click anywhere on the map to drop an encrypted Rally Pin to your crew.</span>
               <span id="mapCoords"></span>
             </div>
           </div>
@@ -1046,7 +1084,13 @@ crewVisBtn.onclick = async () => {
     });
     if (!resp.ok) {
       const err = await resp.json().catch(() => ({}));
-      alert(err.error || 'Only the Crew Owner or Server Owner can change visibility.');
+      addFeedCard({
+        who: 'SERVER RBAC',
+        badge: 'OWNER ONLY',
+        badgeClass: 'beacon',
+        roomId: activeRoomId,
+        quote: err.error || 'Only the Crew Owner or Server Owner can change visibility.',
+      });
       return;
     }
     crewIsPublic = nextPub;
@@ -1215,6 +1259,49 @@ function syncMapTileLayers() {
   }
 }
 
+let pendingPinTarget = null;
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+window.openPinComposer = function openPinComposer(lat, lon, altM = 0) {
+  pendingPinTarget = { lat, lon, altM };
+  const box = document.getElementById('pinComposer');
+  const coords = document.getElementById('pinComposerCoords');
+  const input = document.getElementById('pinLabelInput');
+  if (coords) coords.textContent = `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+  if (input) {
+    input.value = '';
+    setTimeout(() => input.focus(), 40);
+  }
+  if (box) box.classList.add('open');
+};
+
+window.closePinComposer = function closePinComposer() {
+  pendingPinTarget = null;
+  const box = document.getElementById('pinComposer');
+  if (box) box.classList.remove('open');
+};
+
+window.submitRallyPin = function submitRallyPin(presetLabel) {
+  if (!pendingPinTarget) return;
+  const input = document.getElementById('pinLabelInput');
+  const label = (presetLabel || (input ? input.value : '') || 'Meet Point').trim().slice(0, 48);
+  if (!label) return;
+  const { lat, lon, altM } = pendingPinTarget;
+  if (ws && ws.readyState === 1) {
+    ws.send(JSON.stringify({ action: 'pin', lat, lon, altM, label }));
+    addPinToMap(document.getElementById('callsign').value.trim(), label, lat, lon, true);
+  }
+  window.closePinComposer();
+};
+
 function initMap() {
   if (map) {
     setTimeout(() => map.invalidateSize(), 60);
@@ -1233,17 +1320,7 @@ function initMap() {
     document.getElementById('mapCoords').textContent = `${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)}`;
   });
   map.on('click', (e) => {
-    const label = prompt('Drop encrypted Rally Pin label:', 'Meet Point');
-    if (label && ws && ws.readyState === 1) {
-      ws.send(JSON.stringify({
-        action: 'pin',
-        lat: e.latlng.lat,
-        lon: e.latlng.lng,
-        altM: 0,
-        label: label.trim().slice(0, 48),
-      }));
-      addPinToMap(document.getElementById('callsign').value.trim(), label.trim(), e.latlng.lat, e.latlng.lng, true);
-    }
+    window.openPinComposer(e.latlng.lat, e.latlng.lng, 0);
   });
   syncMapMarkers();
 }
@@ -1254,14 +1331,18 @@ function syncMapMarkers() {
   for (const [sid, p] of peers.entries()) {
     if (p.lat == null || p.lon == null) continue;
     bounds.push([p.lat, p.lon]);
-    const color = riderColor(sid);
-    const altTxt = p.altM != null ? `<span class="map-pill-alt">${p.altM}m</span>` : '';
-    const html = `<div class="map-pill" style="--pill-color:${color}"><span class="map-pill-dot"></span><span>${p.callsign}</span>${altTxt}</div>`;
+    const isPeerIdle = Boolean(p.isIdle);
+    const color = isPeerIdle ? '#94a3b8' : riderColor(sid);
+    const safeName = escapeHtml(p.callsign);
+    const idleTag = isPeerIdle ? '<span class="map-pill-alt">(Idle)</span>' : '';
+    const altTxt = p.altM != null ? `<span class="map-pill-alt">${Number(p.altM)}m</span>` : '';
+    const html = `<div class="map-pill${isPeerIdle ? ' idle' : ''}" style="--pill-color:${color}"><span class="map-pill-dot"></span><span>${safeName}</span>${idleTag}${altTxt}</div>`;
     const icon = L.divIcon({ className: '', html, iconSize: [0, 0], iconAnchor: [0, 0] });
+    const popupHtml = `<strong>${safeName}</strong> · ${isPeerIdle ? 'IDLE (Spectate)' : 'LIVE'}<br>${p.lat.toFixed(5)}, ${p.lon.toFixed(5)} (${p.altM ?? 0}m) · ${p.batteryPct}%`;
     if (peerMarkers.has(sid)) {
-      peerMarkers.get(sid).setLatLng([p.lat, p.lon]).setIcon(icon);
+      peerMarkers.get(sid).setLatLng([p.lat, p.lon]).setIcon(icon).setPopupContent(popupHtml);
     } else {
-      const m = L.marker([p.lat, p.lon], { icon }).addTo(map).bindPopup(`<strong>${p.callsign}</strong><br>${p.lat.toFixed(5)}, ${p.lon.toFixed(5)} (${p.altM ?? 0}m) · ${p.batteryPct}%`);
+      const m = L.marker([p.lat, p.lon], { icon }).addTo(map).bindPopup(popupHtml);
       peerMarkers.set(sid, m);
     }
   }
@@ -1274,9 +1355,11 @@ function syncMapMarkers() {
 function addPinToMap(callsign, label, lat, lon, isSelf = false) {
   pins.push({ callsign, label, lat, lon });
   if (map) {
-    const html = `<div class="map-pill" style="--pill-color:#ff6a2b"><span>📍 ${label}</span></div>`;
+    const safeLabel = escapeHtml(label);
+    const safeWho = escapeHtml(callsign || 'CREW');
+    const html = `<div class="map-pill" style="--pill-color:#ff6a2b"><span>📍 ${safeLabel}</span></div>`;
     const icon = L.divIcon({ className: '', html, iconSize: [0, 0], iconAnchor: [0, 0] });
-    const m = L.marker([lat, lon], { icon }).addTo(map).bindPopup(`<strong>📍 ${label}</strong><br>by ${callsign}`);
+    const m = L.marker([lat, lon], { icon }).addTo(map).bindPopup(`<strong>📍 ${safeLabel}</strong><br>by ${safeWho}`);
     pinMarkers.push(m);
   }
   if (isSelf) {
@@ -1302,6 +1385,12 @@ document.querySelectorAll('.tab').forEach(btn => {
     if (isMap) initMap();
   };
 });
+if (_urlParams.get('tab') === 'map') {
+  setTimeout(() => {
+    const mapTabBtn = document.querySelector('.tab[data-tab="map"]');
+    if (mapTabBtn) mapTabBtn.click();
+  }, 60);
+}
 
 // --- Roster ---
 function renderRoster() {
@@ -1755,7 +1844,9 @@ document.getElementById('photoFile').onchange = async (ev) => {
   const file = ev.target.files?.[0];
   ev.target.value = '';
   if (!file || !ws || ws.readyState !== 1) return;
-  const caption = prompt('Photo caption (optional):', '') || '';
+  const textInputEl = document.getElementById('textInput');
+  const caption = textInputEl ? textInputEl.value.trim().slice(0, 120) : '';
+  if (textInputEl && caption) textInputEl.value = '';
   const img = new Image();
   img.src = URL.createObjectURL(file);
   await new Promise((res, rej) => { img.onload = res; img.onerror = rej; });
@@ -1781,29 +1872,31 @@ document.getElementById('photoFile').onchange = async (ev) => {
   });
 };
 
-// --- Drop Rally Pin ---
+// --- Drop Rally Pin (inline composer, zero blocking browser dialogs) ---
 document.getElementById('pinBtn').onclick = () => {
-  if (!ws || ws.readyState !== 1) return;
-  const sendPin = (lat, lon, altM = 0) => {
-    const label = prompt('Rally Pin label:', 'Base Rally Point');
-    if (!label) return;
-    ws.send(JSON.stringify({ action: 'pin', lat, lon, altM, label: label.trim().slice(0, 48) }));
-    addPinToMap(document.getElementById('callsign').value.trim(), label.trim(), lat, lon, true);
+  document.querySelector('.tab[data-tab="map"]').click();
+  const openAt = (lat, lon, altM = 0) => {
+    setTimeout(() => {
+      if (map) map.setView([lat, lon], Math.max(map.getZoom(), 14));
+      window.openPinComposer(lat, lon, altM);
+    }, 120);
   };
+  if (myCoords) {
+    openAt(myCoords.lat, myCoords.lon, myCoords.altM || 0);
+    return;
+  }
   if (navigator.geolocation) {
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         myCoords = { lat: pos.coords.latitude, lon: pos.coords.longitude, altM: Math.round(pos.coords.altitude || 0) };
-        sendPin(myCoords.lat, myCoords.lon, myCoords.altM);
+        openAt(myCoords.lat, myCoords.lon, myCoords.altM);
       },
       () => {
-        document.querySelector('.tab[data-tab="map"]').click();
-        alert('Click anywhere on the Crew Map to drop your Rally Pin!');
+        const hint = document.getElementById('mapHintText');
+        if (hint) hint.textContent = 'Click anywhere on the Crew Map to place your encrypted Rally Pin.';
       },
       { timeout: 4000 }
     );
-  } else {
-    document.querySelector('.tab[data-tab="map"]').click();
   }
 };
 

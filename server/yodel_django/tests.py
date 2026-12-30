@@ -972,3 +972,16 @@ class AuthV2ServerModesTests(TestCase):
 
         self.assertFalse(sent_payloads[2]["isIdle"])
         self.assertEqual(sent_payloads[2]["presenceMode"], "LIVE")
+
+    def test_web_console_has_zero_blocking_prompts_and_idle_map_parity(self):
+        from pathlib import Path
+
+        html = (Path(__file__).resolve().parent.parent / "static" / "index.html").read_text(encoding="utf-8")
+        self.assertNotIn("prompt(", html)
+        self.assertNotIn("alert(", html)
+        self.assertIn(".map-pill.idle", html)
+        self.assertIn("function escapeHtml(", html)
+        self.assertIn('id="pinComposer"', html)
+        self.assertIn('id="enrollUserInput"', html)
+        self.assertIn("ARCGIS_DARK_BASE", html)
+        self.assertIn("ARCGIS_DAYLIGHT_TOPO", html)
