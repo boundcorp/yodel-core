@@ -122,18 +122,18 @@ export function DevicePage() {
               <circle cx="116" cy="166" r="5" fill="#2CEAA3" />
               <rect x="92" y="182" width="48" height="6" rx="3" fill="#2E4054" />
 
-              {/* Callout labels */}
-              <line x1="94" y1="34" x2="210" y2="34" stroke="#38BDF8" strokeWidth="1" strokeDasharray="3 3" />
-              <text x="216" y="38" fill="#38BDF8" fontSize="10" fontFamily="monospace" fontWeight="700">915 MHz RF</text>
+              {/* Callout labels (themed CSS vars for Obsidian Dark & Daylight contrast) */}
+              <line x1="94" y1="34" x2="210" y2="34" stroke="var(--yodel-repaired)" strokeWidth="1" strokeDasharray="3 3" />
+              <text x="216" y="38" fill="var(--yodel-repaired)" fontSize="10" fontFamily="monospace" fontWeight="700">915 MHz RF</text>
 
-              <line x1="170" y1="106" x2="210" y2="106" stroke="#FF6A2B" strokeWidth="1" strokeDasharray="3 3" />
-              <text x="216" y="110" fill="#FF6A2B" fontSize="10" fontFamily="monospace" fontWeight="700">PTT + ROTARY</text>
+              <line x1="170" y1="106" x2="210" y2="106" stroke="var(--yodel-beacon)" strokeWidth="1" strokeDasharray="3 3" />
+              <text x="216" y="110" fill="var(--yodel-beacon)" fontSize="10" fontFamily="monospace" fontWeight="700">PTT + ROTARY</text>
 
-              <line x1="122" y1="166" x2="210" y2="166" stroke="#2CEAA3" strokeWidth="1" strokeDasharray="3 3" />
-              <text x="216" y="170" fill="#2CEAA3" fontSize="10" fontFamily="monospace" fontWeight="700">nRF5340 LC3</text>
+              <line x1="122" y1="166" x2="210" y2="166" stroke="var(--yodel-live)" strokeWidth="1" strokeDasharray="3 3" />
+              <text x="216" y="170" fill="var(--yodel-live)" fontSize="10" fontFamily="monospace" fontWeight="700">nRF5340 LC3</text>
 
-              <line x1="140" y1="185" x2="210" y2="196" stroke="#A8BBD0" strokeWidth="1" strokeDasharray="3 3" />
-              <text x="216" y="200" fill="#A8BBD0" fontSize="10" fontFamily="monospace" fontWeight="700">POGO + BOOM MIC</text>
+              <line x1="140" y1="185" x2="210" y2="196" stroke="var(--yodel-text-secondary)" strokeWidth="1" strokeDasharray="3 3" />
+              <text x="216" y="200" fill="var(--yodel-text-secondary)" fontSize="10" fontFamily="monospace" fontWeight="700">POGO + BOOM MIC</text>
             </svg>
           </div>
         </div>
