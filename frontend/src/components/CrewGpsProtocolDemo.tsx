@@ -82,6 +82,7 @@ function int16Bytes(v: number): number[] {
 export function CrewGpsProtocolDemo() {
   const [packetMode, setPacketMode] = useState<'BEACON_GPS' | 'LOCATION_PIN'>('BEACON_GPS');
   const [includeGps, setIncludeGps] = useState(true);
+  const [isIdle, setIsIdle] = useState(false);
   const [activePinIdx, setActivePinIdx] = useState(0);
   const [relayView, setRelayView] = useState(false);
 
@@ -95,17 +96,27 @@ export function CrewGpsProtocolDemo() {
       const base = [94, nameBytes.length, ...nameBytes];
       const latE7 = Math.round(SAMPLE_PEERS[0].lat * 1e7);
       const lonE7 = Math.round(SAMPLE_PEERS[0].lon * 1e7);
-      const gpsTail = includeGps ? [0x01, ...int32Bytes(latE7), ...int32Bytes(lonE7), ...int16Bytes(2558)] : [];
-      const plaintext = [...base, ...gpsTail];
+      const flags = (includeGps ? 0x01 : 0x00) | (isIdle ? 0x08 : 0x00);
+      const tail =
+        flags === 0
+          ? []
+          : includeGps
+            ? [flags, ...int32Bytes(latE7), ...int32Bytes(lonE7), ...int16Bytes(2558)]
+            : [flags];
+      const plaintext = [...base, ...tail];
       const totalWire = 12 + plaintext.length + 12; // 12B hdr + plaintext + 12B GCM tag
+      const flagsHex = `0x${flags.toString(16).toUpperCase().padStart(2, '0')}`;
+      const presenceTag = isIdle ? 'IDLE (FLAG_IDLE 0x08 · spectate)' : 'LIVE (autoplay + wake)';
       return {
         typeCode: '4 · BEACON',
         plaintextBytes: plaintext,
         totalWire,
         toaSf7Ms: (22.5 + totalWire * 0.25).toFixed(1),
         summary: includeGps
-          ? `Callsign "${name}" + 94% bat + encrypted GPS (39.3315, -119.8810, 2558m)`
-          : `Legacy BEACON: Callsign "${name}" + 94% bat (GPS opted-out; backward-compatible)`,
+          ? `Callsign "${name}" · 94% bat · flags=${flagsHex} (${presenceTag}) + encrypted GPS (39.3315, -119.8810, 2558m)`
+          : isIdle
+            ? `Callsign "${name}" · 94% bat · flags=0x08 (IDLE spectate, GPS opted-out — 0 extra GPS bytes)`
+            : `Legacy BEACON: Callsign "${name}" + 94% bat (LIVE, GPS opted-out; backward-compatible)`,
       };
     }
 
@@ -121,7 +132,7 @@ export function CrewGpsProtocolDemo() {
       toaSf7Ms: (22.5 + totalWire * 0.25).toFixed(1),
       summary: `2× Broadcast Pin "${activePin.label}" @ ${activePin.lat.toFixed(4)}, ${activePin.lon.toFixed(4)} (${activePin.altM}m)`,
     };
-  }, [packetMode, includeGps, activePin]);
+  }, [packetMode, includeGps, isIdle, activePin]);
 
   const cx = 130;
   const cy = 112;
@@ -143,9 +154,10 @@ export function CrewGpsProtocolDemo() {
             2b. Encrypted Crew GPS Beacons &amp; Rally Pins Explorer
           </h2>
           <p className="text-xs leading-relaxed text-[var(--yodel-text-secondary)]">
-            Coordinates encode as 1e-7 microdegrees (~1.1 cm resolution) inside the AES-256-GCM
-            ciphertext. Blind relays route the packet across hops without ever seeing where your
-            crew is.
+            Coordinates encode as 1e-7 microdegrees (~1.1 cm resolution) alongside 3-state{' '}
+            <code className="rounded bg-[var(--yodel-panel)] px-1 py-0.5 font-mono text-[10px]">FLAG_IDLE (0x08)</code>{' '}
+            presence inside the AES-256-GCM ciphertext. Blind RF Repeaters route packets across hops
+            without ever seeing where your crew is.
           </p>
         </div>
 
@@ -189,7 +201,7 @@ export function CrewGpsProtocolDemo() {
                   : 'border-[var(--yodel-live)]/50 bg-[var(--yodel-live)]/10 text-[var(--yodel-live)]'
               }`}
             >
-              {relayView ? 'BLIND RELAY VIEW (ENCRYPTED)' : 'CREW KEY VIEW (DECRYPTED)'}
+              {relayView ? 'BLIND RF REPEATER VIEW' : 'CREW KEY VIEW (DECRYPTED)'}
             </button>
           </div>
 
@@ -237,11 +249,26 @@ export function CrewGpsProtocolDemo() {
                   {includeGps &&
                     SAMPLE_PEERS.map((peer) => {
                       const pt = project(peer.dxM, peer.dyM);
+                      const dimmed = peer.id === 'audrey' && isIdle;
                       return (
-                        <g key={peer.id}>
-                          <circle cx={pt.x} cy={pt.y} r="5" fill={peer.color} stroke="var(--yodel-bg)" strokeWidth="1.5" />
-                          <text x={pt.x} y={pt.y - 8} fill="var(--yodel-text)" fontSize="8.5" fontWeight="900" textAnchor="middle">
-                            {peer.label}
+                        <g key={peer.id} opacity={dimmed ? 0.5 : 1}>
+                          <circle
+                            cx={pt.x}
+                            cy={pt.y}
+                            r="5"
+                            fill={dimmed ? 'var(--yodel-text-secondary)' : peer.color}
+                            stroke="var(--yodel-bg)"
+                            strokeWidth="1.5"
+                          />
+                          <text
+                            x={pt.x}
+                            y={pt.y - 8}
+                            fill={dimmed ? 'var(--yodel-text-secondary)' : 'var(--yodel-text)'}
+                            fontSize="8.5"
+                            fontWeight="900"
+                            textAnchor="middle"
+                          >
+                            {dimmed ? `${peer.label} (Idle)` : peer.label}
                           </text>
                         </g>
                       );
@@ -275,13 +302,26 @@ export function CrewGpsProtocolDemo() {
                 {wireInfo.typeCode}
               </span>
               {packetMode === 'BEACON_GPS' ? (
-                <button
-                  type="button"
-                  onClick={() => setIncludeGps((v) => !v)}
-                  className="rounded-md border border-[var(--yodel-border)] bg-[var(--yodel-surface)] px-2.5 py-1 font-mono text-[10px] font-extrabold text-[var(--yodel-repaired)]"
-                >
-                  {includeGps ? 'GPS OPT-IN: ON' : 'GPS OPT-IN: OFF (LEGACY)'}
-                </button>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setIncludeGps((v) => !v)}
+                    className="rounded-md border border-[var(--yodel-border)] bg-[var(--yodel-surface)] px-2.5 py-1 font-mono text-[10px] font-extrabold text-[var(--yodel-repaired)]"
+                  >
+                    {includeGps ? 'GPS: ON (0x01)' : 'GPS: OFF'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsIdle((v) => !v)}
+                    className={`rounded-md border px-2.5 py-1 font-mono text-[10px] font-extrabold ${
+                      isIdle
+                        ? 'border-[var(--yodel-repairing)] bg-[var(--yodel-repairing)]/15 text-[var(--yodel-repairing)]'
+                        : 'border-[var(--yodel-live)]/50 bg-[var(--yodel-live)]/10 text-[var(--yodel-live)]'
+                    }`}
+                  >
+                    {isIdle ? 'PRESENCE: IDLE (0x08)' : 'PRESENCE: LIVE (0x00)'}
+                  </button>
+                </div>
               ) : (
                 <button
                   type="button"

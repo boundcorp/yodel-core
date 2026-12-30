@@ -23,14 +23,26 @@ const PILLARS = [
   {
     badge: 'RF + MESHTASTIC',
     accent: 'text-[var(--yodel-beacon)] border-[var(--yodel-beacon)]/40 bg-[var(--yodel-beacon)]/10',
-    title: 'Blind Relays & Town Mesh Bridge',
-    body: 'AES-256-GCM masks hopCount out of the authenticated header so headless 4-slot FIFO repeaters extend range without your crew key—or bridge over stock Meshtastic repeaters via PRIVATE_APP.',
+    title: 'Blind RF Repeaters & Town Mesh Bridge',
+    body: 'AES-256-GCM masks hopCount out of the authenticated header so headless 4-slot FIFO Blind RF Repeaters extend range without your crew key—or bridge over stock Meshtastic repeaters via PRIVATE_APP.',
   },
   {
     badge: 'HANDS-FREE',
     accent: 'text-[var(--yodel-repairing)] border-[var(--yodel-repairing)]/40 bg-[var(--yodel-repairing)]/10',
-    title: 'Pocket PTT & Wake Words',
-    body: 'Key up via T1000-E card button, hardware Volume-Down, or state-scoped on-device trainable wake words—while music stays stereo A2DP until you transmit.',
+    title: 'Pocket PTT & Neural Wake Words',
+    body: 'Key up via T1000-E card button, hardware Volume-Down, Pebble watch, or single-mic on-device neural wake words—while music stays stereo A2DP until you transmit.',
+  },
+  {
+    badge: 'AUTH v2 · SOVEREIGN',
+    accent: 'text-[var(--yodel-live)] border-[var(--yodel-live)]/40 bg-[var(--yodel-live)]/10',
+    title: 'Zero-Signup Keys or Private Django Base',
+    body: 'Start off-grid with a hardware-backed Ed25519 Local Key, optionally claim a passwordless @username, or enroll phones onto air-gapped LOCAL_ACCOUNTS Yodel Base servers via one-time QR.',
+  },
+  {
+    badge: '3-STATE PRESENCE',
+    accent: 'text-[var(--yodel-repaired)] border-[var(--yodel-repaired)]/40 bg-[var(--yodel-repaired)]/10',
+    title: 'Discord-Style LIVE / IDLE / OFFLINE',
+    body: 'Stay LIVE for instant autoplay and wake words, switch to IDLE (Spectate) to read captions and get alerts without autoplay, or go OFFLINE to drop the crew socket cleanly.',
   },
 ];
 
@@ -144,7 +156,7 @@ export function HomePage({ daylight }: { daylight: boolean }) {
             <h3 className="mt-2 text-2xl font-black">DIY Voice Mesh Kit</h3>
             <p className="mt-2 text-sm leading-relaxed text-[var(--yodel-text-secondary)]">
               Grab a credit-card-sized SenseCAP T1000-E LoRa tracker (~$40), any Bluetooth boom-mic
-              headset, and your Android phone. Drag-and-drop our{' '}
+              headset, and your iOS or Android phone. Drag-and-drop our{' '}
               <code className={CODE_CLS}>.uf2</code> firmware over USB — or keep stock Meshtastic
               firmware for zero-flash town mesh bridging.
             </p>

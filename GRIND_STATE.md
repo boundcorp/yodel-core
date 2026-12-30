@@ -3,7 +3,7 @@
 > Durable working memory for hourly self-managed development, verification, and iteration across `yodel-chat/yodel-core` (public open-source core) and `boundcorp/yodel` (private mobile Play Store/App Store + SaaS cloud). Updated at the end of every verified tick.
 
 ## Current Health Snapshot
-- **Active Autonomous Grind Watch:** Watch #4 (`task-6023`, hourly `15 * * * *`, **Auth v2 + Crew-First + 3-State Presence (`LIVE`/`IDLE`/`DISCONNECTED`) + App & Server Onboarding UI+UX**, Ticks 13–24 remaining of 24h window; Ticks 1–12 complete — **15/15 Headless Emulator UX Regression Tour PASS (`boundcorp/yodel`) + Crew Sync / Radar Idle / Crews Modal Visual Polish + `Yodel Core CI` 7/7 GREEN Fix (`yodel_base.py` optional `numpy`/`aiohttp`)**, live Yodel Base Console Onboarding Round 2 on `https://base.yodelchat.com/`, **23/23** Django + **28/28** mobile TS + **51/51** Android JUnit + **63/63** Android/iOS API parity + **25/25** C++17 tests!)
+- **Active Autonomous Grind Watch:** Watch #4 (`task-6023`, hourly `15 * * * *`, **Auth v2 + Crew-First + 3-State Presence (`LIVE`/`IDLE`/`DISCONNECTED`) + App & Server Onboarding UI+UX**, Ticks 14–24 remaining of 24h window; Ticks 1–13 complete — **Frontend `CrewGpsProtocolDemo` Interactive `FLAG_IDLE (0x08)` Toggle, 6-Pillar Auth v2 & 3-State Presence Homepage + Root `README.md` Sync (`yodel-core`), 15/15 Headless Emulator UX Tour PASS (`boundcorp/yodel`), BOTH GitHub Actions CI pipelines 100% GREEN**, live Yodel Base Console Onboarding Round 2 on `https://base.yodelchat.com/`, **23/23** Django + **28/28** mobile TS + **51/51** Android JUnit + **63/63** Android/iOS API parity + **25/25** C++17 tests!)
 - **Repos:**
   - `yodel-chat/yodel-core` (PUBLIC, GitHub Pages live at `https://yodel-chat.github.io/yodel-core/`): Phase 0A (T1000-E hardware bring-up: **15/15** C++17 host tests + both ARM `tracker_t1000e` S140 v7.3.0 `.uf2` images at `base=0x27000`) + Phase 0B (Pebble SDK 3/4 `messageKeys` array `10000..10005`, `wscript`, `APP_MSG_BUSY` `CMD_PTT_UP` retry queue, deduped `"RX:"`/`"PIN:"` vibes, `TUPLE_CSTRING`/`INT` checks, `PBL_ROUND` layout, UTF-8 safe copy — rect & round C11 sims PASS) + 3-slide interactive Hero topology slider live!
   - `boundcorp/yodel` (PRIVATE): `mobile/` Expo React Native + Kotlin/C++/Swift app + deferred SaaS Django backend (`21/21` Android JUnit incl. Pebble multi-byte UTF-8 truncation <=256 B budget, `12/12` emulator UX tour).
@@ -72,6 +72,9 @@
 
 ## Visual UX Critique Log
 *(Every UI tick inspects captured screenshots via multimodal vision and logs real layout/contrast/ergonomics issues here to fix in the next tick.)*
+
+- **2026-12-30 (Watch #4 Tick 13 Visual Check — Frontend Homepage 6-Pillar Auth v2 & `CrewGpsProtocolDemo` `FLAG_IDLE 0x08`: Dark / Daylight / `390px` Mobile):**
+  - `w4_tick13_frontend_authv2/home_pillars_dark.png`, `home_pillars_daylight.png`, `home_mobile_daylight.png`, `protocol_gps_dark.png`, `protocol_gps_daylight.png`: Verified new 6-card 2-column Architecture Pillars (`AUTH v2 · SOVEREIGN` + `3-STATE PRESENCE` + `Blind RF Repeaters & Town Mesh Bridge` + `Pocket PTT & Neural Wake Words`) and updated `CrewGpsProtocolDemo` (`GPS: ON (0x01)` + `PRESENCE: LIVE (0x00)` / `IDLE (0x08)` interactive byte breakdown & dimmed Idle peer on radar + `BLIND RF REPEATER VIEW`). Zero contrast, wrapping, or overflow defects across all 5 captures.
 
 - **2026-12-30 (Watch #4 Tick 12 Visual Check — Full 15/15 Mobile Regression & Daylight Audit on Headless `MeditatePixel`):**
   - `w4_tick12_ux_tour15_v2/03a_settings_auth_v2_dark.png`, `06_crew_qr.png`, `08_home_daylight.png`, `08b_settings_daylight.png`, `13_crew_map_radar.png`, `14_radio_hub_roster.png`, `15_cold_enroll_v2_modal.png`:
@@ -179,6 +182,11 @@
 ---
 
 ## Tick Log
+- **Watch #4 Tick 13/24 (2026-12-30 — `yodel-chat/yodel-core` Frontend `CrewGpsProtocolDemo` `FLAG_IDLE 0x08`, 6-Pillar Auth v2 Homepage & Root `README.md` Sync):**
+  - Upgraded `frontend/src/components/CrewGpsProtocolDemo.tsx` with an interactive `PRESENCE: LIVE (0x00)` / `IDLE (0x08)` toggle alongside `GPS: ON (0x01)`, updating the live BEACON plaintext hex flags byte (`0x01` / `0x08` / `0x09`), dimming `AUDREY (Idle)` on the offline SVG radar, and adopting `Blind RF Repeater` taxonomy.
+  - Expanded `frontend/src/pages/HomePage.tsx` Architecture Pillars from 4 → 6 balanced cards adding `AUTH v2 · SOVEREIGN` (Local Key / passwordless `@username` / air-gapped `LOCAL_ACCOUNTS` Enrollment QR) and `3-STATE PRESENCE` (`LIVE / IDLE / OFFLINE`), plus updated DIY guide copy to iOS & Android.
+  - Synced root `README.md` to Watch #4 reality (**25/25** C++17 firmware tests, **23/23** Django Auth v2 tests, shipped `t1000e_bench.py`, `auth-v2-and-topology.md`, and 4-role Core Taxonomy table).
+  - Verified `./scripts/verify_all.sh` **6/6 PASS** and visually audited 5 headless Chrome Dark/Daylight/`390px` Mobile captures (`w4_tick13_frontend_authv2/`, temporary server torn down). Both `yodel-chat/yodel-core` and `boundcorp/yodel` GitHub Actions CI confirmed GREEN.
 - **Watch #4 Tick 12/24 (2026-12-30 — Dual-Repo: 15/15 Headless Mobile Regression + Daylight Settings Audit + `Yodel Core CI` 7/7 Green Fix):**
   - Caught & fixed `Yodel Core CI` `server-auth-v3-tests` `ModuleNotFoundError: No module named 'numpy'` on `yodel-chat/yodel-core` by making `numpy` and `aiohttp` optional imports in `server/yodel_base.py` (`532268b`) → verified **23/23** Django tests pass with both absent AND **7/7 GREEN** on GitHub Actions (`52710513114`)!
   - Expanded `boundcorp/yodel/scripts/ux_tour.py` to **15 checks** (adding Dark + Daylight Auth v2 Settings verification for `Yodel Account` / `● LIVE|○ IDLE|OFFLINE` / `Failover IP Server`, plus Check #15 cold `yodel://enroll/v2` Auth v2 modal).
