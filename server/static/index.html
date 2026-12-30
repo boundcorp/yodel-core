@@ -20,6 +20,7 @@
       --live-soft: rgba(44, 234, 163, 0.12);
       --cyan: #38bdf8;
       --cyan-soft: rgba(56, 189, 248, 0.10);
+      --amber: #fbbf24;
       --danger: #f87171;
       --shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
     }
@@ -33,10 +34,11 @@
       --muted: #52677f;
       --beacon: #e85518;
       --beacon-soft: rgba(232, 85, 24, 0.10);
-      --live: #0d9e6b;
-      --live-soft: rgba(13, 158, 107, 0.10);
+      --live: #047857;
+      --live-soft: rgba(4, 120, 87, 0.12);
       --cyan: #0284c7;
       --cyan-soft: rgba(2, 132, 199, 0.08);
+      --amber: #b45309;
       --danger: #dc2626;
       --shadow: 0 8px 24px rgba(15, 23, 34, 0.08);
     }
@@ -451,9 +453,12 @@
       padding: 5px 10px;
       letter-spacing: 0.04em;
     }
-    .presence-opt.active-live { background: rgba(52, 211, 153, 0.22); color: #34d399; }
-    .presence-opt.active-idle { background: rgba(251, 191, 36, 0.2); color: #fbbf24; }
-    .presence-opt.active-off { background: rgba(148, 163, 184, 0.22); color: var(--text); }
+    .presence-opt.active-live { background: rgba(52, 211, 153, 0.22); color: var(--live); }
+    .presence-opt.active-idle { background: rgba(251, 191, 36, 0.2); color: var(--amber); }
+    .presence-opt.active-off { background: rgba(248, 113, 113, 0.18); color: var(--danger); }
+    html[data-theme="light"] .presence-opt.active-live { background: rgba(4, 120, 87, 0.14); color: #047857; }
+    html[data-theme="light"] .presence-opt.active-idle { background: rgba(180, 83, 9, 0.14); color: #b45309; }
+    html[data-theme="light"] .presence-opt.active-off { background: rgba(220, 38, 38, 0.12); color: #b91c1c; }
     .peer.idle { opacity: 0.62; border-style: dashed; }
     .peer-idle-tag {
       font-family: ui-monospace, monospace;
@@ -680,9 +685,12 @@
         <div id="setupChecklist" class="setup-grid" style="gap:6px">
           <div class="check-row"><span>Loading server readiness…</span><span>…</span></div>
         </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px">
-          <button type="button" class="icon-btn ok" style="padding:10px;justify-content:center" onclick="closeSetupModal();document.getElementById('qrBtn').click()">📱 SHOW CREW QR</button>
-          <button type="button" id="mintEnrollBtn" class="icon-btn" style="padding:10px;justify-content:center" onclick="mintPhoneEnrollmentQr()">🔑 ENROLL PHONE QR</button>
+        <div style="display:flex;gap:8px;align-items:center;margin-top:4px">
+          <input id="enrollUserInput" type="text" placeholder="Username to enroll (blank = you)" style="flex:1;padding:9px 10px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:12px" />
+          <button type="button" id="mintEnrollBtn" class="icon-btn" style="padding:10px 12px;justify-content:center;white-space:nowrap" onclick="mintPhoneEnrollmentQr()">🔑 ENROLL QR</button>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr;gap:8px">
+          <button type="button" class="icon-btn ok" style="padding:10px;justify-content:center" onclick="closeSetupModal();document.getElementById('qrBtn').click()">📱 SHOW CREW JOIN QR</button>
         </div>
         <div id="enrollQrBox" style="display:none;text-align:center;padding:12px;background:var(--bg);border:1px solid var(--border);border-radius:12px">
           <div id="enrollQrTitle" style="font-family:ui-monospace,monospace;font-size:11px;color:var(--beacon);font-weight:800;margin-bottom:8px"></div>
@@ -792,7 +800,15 @@ const savedTheme = localStorage.getItem('yodel_theme') || 'dark';
 let activeRoomId = parseInt(localStorage.getItem('yodel_room') || '101', 10);
 if (!ROOMS.some(r => r.id === activeRoomId)) activeRoomId = 101;
 
-document.documentElement.dataset.theme = savedTheme;
+const _urlParams = new URLSearchParams(location.search);
+const _themeParam = (_urlParams.get('theme') || '').toLowerCase();
+if (_themeParam === 'daylight' || _themeParam === 'light') {
+  document.documentElement.dataset.theme = 'light';
+} else if (_themeParam === 'dark') {
+  document.documentElement.dataset.theme = 'dark';
+} else {
+  document.documentElement.dataset.theme = savedTheme;
+}
 document.getElementById('callsign').value = savedCallsign;
 document.getElementById('passphrase').value = savedPass;
 
@@ -917,10 +933,10 @@ async function openSetupModal() {
     const c = d.checklist || {};
     const rows = [
       ['Auth v2 Mode', d.authMode || 'OPEN_KEYPAIR', 'var(--cyan)'],
-      ['Server Owner', d.serverOwner ? `@${d.serverOwner}` : 'Unassigned', c.ownerConfigured ? '#34d399' : '#fbbf24'],
-      ['Libopus Audio Codec', c.opusReady ? 'READY ✓' : 'UNAVAILABLE', c.opusReady ? '#34d399' : '#f87171'],
-      ['Offline Whisper STT', c.sttStatus || 'loading', c.sttReady ? '#34d399' : '#fbbf24'],
-      ['USB T1000-E RF Gateway', c.rfGatewayConnected ? 'CONNECTED ✓' : (c.rfGatewayEnabled ? 'WAITING…' : 'IP-ONLY'), c.rfGatewayConnected ? '#34d399' : 'var(--muted)'],
+      ['Server Owner', d.serverOwner ? `@${d.serverOwner}` : 'Unassigned', c.ownerConfigured ? 'var(--live)' : 'var(--amber)'],
+      ['Libopus Audio Codec', c.opusReady ? 'READY ✓' : 'UNAVAILABLE', c.opusReady ? 'var(--live)' : 'var(--danger)'],
+      ['Offline Whisper STT', c.sttStatus || 'loading', c.sttReady ? 'var(--live)' : 'var(--amber)'],
+      ['USB T1000-E RF-IP Gateway', c.rfGatewayConnected ? 'CONNECTED ✓' : (c.rfGatewayEnabled ? 'WAITING…' : 'IP-ONLY'), c.rfGatewayConnected ? 'var(--live)' : 'var(--muted)'],
       ['Mobile WebSocket URL', d.wsUrl || `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws`, 'var(--text)'],
     ];
     list.innerHTML = rows.map(([k, v, col]) =>
@@ -936,8 +952,8 @@ window.mintPhoneEnrollmentQr = async function mintPhoneEnrollmentQr() {
   const title = document.getElementById('enrollQrTitle');
   const svgWrap = document.getElementById('enrollQrSvg');
   const uriEl = document.getElementById('enrollQrUri');
-  const targetUser = prompt('Local username to enroll (leave blank for your own account):', '');
-  if (targetUser === null) return;
+  const userInput = document.getElementById('enrollUserInput');
+  const targetUser = userInput ? userInput.value.trim() : '';
   try {
     const csrf = (document.cookie.match(/csrftoken=([^;]+)/) || [])[1] || '';
     const r = await fetch('/api/auth/enroll/create', {
@@ -968,6 +984,9 @@ window.mintPhoneEnrollmentQr = async function mintPhoneEnrollmentQr() {
 };
 
 document.getElementById('setupBtn').onclick = openSetupModal;
+if (_urlParams.get('setup') === '1' || (_urlParams.get('nosetup') !== '1' && !localStorage.getItem('yodel_console_onboarded'))) {
+  setTimeout(() => { openSetupModal(); }, 280);
+}
 const cuesBtn = document.getElementById('cuesBtn');
 cuesBtn.onclick = () => {
   cuesEnabled = !cuesEnabled;
