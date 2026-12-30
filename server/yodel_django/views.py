@@ -294,28 +294,28 @@ def server_info_view(_request: HttpRequest) -> JsonResponse:
     )
 
 
-def me_view(request: HttpRequest) -> JsonResponse:
-    cfg = _get_server_cfg()
-    if cfg.require_browser_auth and not request.user.is_authenticated:
-        return JsonResponse({"authenticated": False}, status=401)
-
-    user = request.user if request.user.is_authenticated else None
+def _serialize_crews_for_actor(
+    cfg: ServerConfig,
+    user,
+    handle: str = "",
+) -> tuple[bool, list[dict]]:
     is_server_owner = bool(
         user and (user.is_superuser or (cfg.owner_id is not None and cfg.owner_id == user.id))
     )
-
     if is_server_owner:
-        qs = Crew.objects.select_related("owner").all()
+        qs = Crew.objects.select_related("owner").prefetch_related("bot_bindings").all()
     elif user:
-        qs = Crew.objects.select_related("owner").filter(
-            Q(owner=user) | Q(members=user) | Q(is_public=True)
-        ).distinct()
+        cond = Q(owner=user) | Q(members=user) | Q(memberships__user=user) | Q(is_public=True)
+        if handle:
+            cond = cond | Q(memberships__handle=handle)
+        qs = Crew.objects.select_related("owner").prefetch_related("bot_bindings").filter(cond).distinct()
     else:
-        qs = Crew.objects.select_related("owner").filter(is_public=True)
+        qs = Crew.objects.select_related("owner").prefetch_related("bot_bindings").filter(is_public=True)
 
     crews_data = []
     for c in qs:
         is_crew_owner = bool(user and c.owner_id == user.id)
+        bots = [b.bot_name for b in c.bot_bindings.all() if b.enabled]
         crews_data.append(
             {
                 "slug": c.slug,
@@ -328,18 +328,31 @@ def me_view(request: HttpRequest) -> JsonResponse:
                 "passphrase": c.passphrase,
                 "rooms": c.rooms_list(),
                 "memberCount": c.memberships.count() or c.members.count(),
+                "bots": bots,
             }
         )
+    return is_server_owner, crews_data
+
+
+def me_view(request: HttpRequest) -> JsonResponse:
+    cfg = _get_server_cfg()
+    user, _ident, handle = _resolve_actor(request)
+    if cfg.require_browser_auth and user is None:
+        return JsonResponse({"authenticated": False}, status=401)
+
+    is_server_owner, crews_data = _serialize_crews_for_actor(cfg, user, handle)
 
     return JsonResponse(
         {
             "authenticated": bool(user),
             "username": user.username if user else "guest",
+            "handle": handle or (user.username if user else ""),
             "isServerOwner": is_server_owner,
             "isStaff": bool(user and user.is_staff),
             "server": {
                 "name": cfg.name,
                 "owner": cfg.owner.username if cfg.owner else None,
+                "authMode": cfg.auth_mode,
                 "requireBrowserAuth": cfg.require_browser_auth,
                 "allowPublicCrews": cfg.allow_public_crews,
             },
@@ -1081,16 +1094,24 @@ def auth_federate_view(request: HttpRequest) -> JsonResponse:
         device_id=cert.device_id,
         handle=req_handle,
     )
+    is_server_owner, crews_data = _serialize_crews_for_actor(cfg, user, req_handle)
+    proto = request.META.get("HTTP_X_FORWARDED_PROTO", "")
+    ws_scheme = "wss" if (request.is_secure() or proto == "https") else "ws"
+    ws_url = f"{ws_scheme}://{request.get_host()}/ws"
     return JsonResponse(
         {
             "ok": True,
+            "serverName": cfg.name,
+            "wsUrl": ws_url,
             "authMode": cfg.auth_mode,
             "cloudIssuerUrl": cfg.cloud_issuer_url,
             "handle": req_handle,
             "username": user.username,
+            "isServerOwner": is_server_owner,
             "userPubHex": cert.user_pub_hex,
             "fingerprint": short_fingerprint(cert.user_pub),
             "token": token,
+            "crews": crews_data,
         }
     )
 
