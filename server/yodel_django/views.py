@@ -1189,6 +1189,79 @@ def crew_members_view(request: HttpRequest, slug: str) -> JsonResponse:
 
 
 @csrf_exempt
+@require_http_methods(["POST"])
+def crew_room_members_view(request: HttpRequest, slug: str, room_id: int) -> JsonResponse:
+    """
+    Server/Owner/Admin explicitly adds or removes a user from a specific channel (`room_id`) in an Online Crew.
+    Automatically ensures the user is a member of the crew and updates `allowed_rooms_json` cleanly.
+    """
+    cfg = _get_server_cfg()
+    crew = Crew.objects.select_related("owner").filter(slug=slug).first()
+    if crew is None:
+        return JsonResponse({"error": "Crew not found"}, status=404)
+    user, ident, handle = _resolve_actor(request)
+    if user is None and ident is None:
+        return JsonResponse({"error": "Authentication required"}, status=401)
+    if not _can_manage_crew(_actor_crew_role(cfg, crew, user, ident, handle)):
+        return JsonResponse({"error": "Crew Owner or Admin role required"}, status=403)
+    try:
+        body = json.loads(request.body.decode("utf-8") or "{}")
+    except json.JSONDecodeError:
+        return JsonResponse({"error": "Invalid JSON"}, status=400)
+
+    target_handle = str(body.get("handle") or body.get("username") or "").strip().lower().lstrip("@")
+    action = str(body.get("action", "add")).strip().lower()
+    if not target_handle:
+        return JsonResponse({"error": "handle or username required"}, status=400)
+    if action not in ("add", "remove"):
+        return JsonResponse({"error": "action must be 'add' or 'remove'"}, status=400)
+
+    all_room_ids = [int(r["id"]) for r in crew.rooms_list() if isinstance(r, dict) and "id" in r]
+    if room_id not in all_room_ids:
+        return JsonResponse({"error": f"Channel #{room_id} does not exist in crew {crew.slug}"}, status=404)
+
+    User = get_user_model()
+    t_user = User.objects.filter(username__iexact=target_handle).first()
+    ih = IdentityHandle.objects.filter(handle=target_handle).first()
+    mem, created = CrewMembership.objects.get_or_create(
+        crew=crew,
+        handle=target_handle,
+        defaults={
+            "user": t_user or (ih.django_user if ih else None),
+            "user_pub_hex": ih.user_pub_hex if ih else "",
+            "role": CrewMembership.ROLE_MEMBER,
+            "can_tx": bool(body.get("canTx", True)),
+            "allowed_rooms_json": [room_id] if action == "add" else [],
+            "invited_by": user,
+        },
+    )
+    if mem.user:
+        crew.members.add(mem.user)
+    if not created:
+        cur_rooms = [int(r) for r in (mem.allowed_rooms_json or [])]
+        if action == "add":
+            if cur_rooms and room_id not in cur_rooms:
+                cur_rooms.append(room_id)
+                mem.allowed_rooms_json = sorted(set(cur_rooms))
+                mem.save(update_fields=["allowed_rooms_json"])
+        else:
+            effective = cur_rooms if cur_rooms else list(all_room_ids)
+            mem.allowed_rooms_json = [r for r in effective if r != room_id]
+            mem.save(update_fields=["allowed_rooms_json"])
+
+    return JsonResponse(
+        {
+            "ok": True,
+            "crewSlug": crew.slug,
+            "roomId": room_id,
+            "action": action,
+            "handle": mem.handle,
+            "allowedRooms": mem.allowed_rooms_json or [],
+        }
+    )
+
+
+@csrf_exempt
 @require_http_methods(["GET", "POST"])
 def crew_invites_view(request: HttpRequest, slug: str) -> JsonResponse:
     """List or mint server-managed Discord-style invites for an Online Crew."""

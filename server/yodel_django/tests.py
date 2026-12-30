@@ -1297,6 +1297,19 @@ class OnlineCrewsRbacFederationAndNetsplitTests(TestCase):
         r_room_deny = c_disp.post("/api/crews/bound-corp/tx-grant", data=json.dumps({"roomId": 102}), content_type="application/json")
         self.assertEqual(r_room_deny.status_code, 403)
 
+        # Server/Owner adds dispatcher to room 102 -> now room 102 TxGrant succeeds!
+        c_own = Client()
+        c_own.force_login(owner)
+        r_add = c_own.post(
+            "/api/crews/bound-corp/rooms/102/members",
+            data=json.dumps({"handle": "dispatcher", "action": "add"}),
+            content_type="application/json",
+        )
+        self.assertEqual(r_add.status_code, 200)
+        self.assertEqual(r_add.json()["allowedRooms"], [101, 102])
+        r_room_ok = c_disp.post("/api/crews/bound-corp/tx-grant", data=json.dumps({"roomId": 102}), content_type="application/json")
+        self.assertEqual(r_room_ok.status_code, 200)
+
     def test_direct_messages_with_detached_netsplit_timestamps_and_dedup(self):
         import time
         from django.contrib.auth import get_user_model

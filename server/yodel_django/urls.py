@@ -16,6 +16,7 @@ urlpatterns = [
     path("api/crews/<slug:slug>/visibility", views.update_crew_visibility_view, name="api_crew_visibility"),
     path("api/crews/<slug:slug>/roster", views.crew_roster_view, name="api_crew_roster"),
     path("api/crews/<slug:slug>/members", views.crew_members_view, name="api_crew_members"),
+    path("api/crews/<slug:slug>/rooms/<int:room_id>/members", views.crew_room_members_view, name="api_crew_room_members"),
     path("api/crews/<slug:slug>/invites", views.crew_invites_view, name="api_crew_invites"),
     path("api/crews/<slug:slug>/invites/<str:code>/revoke", views.crew_invite_revoke_view, name="api_crew_invite_revoke"),
     path("api/crews/<slug:slug>/netsplit/sync", views.crew_netsplit_sync_view, name="api_crew_netsplit_sync"),
