@@ -2045,18 +2045,48 @@ function applyConfig() {
   }));
 }
 
-// --- PTT ---
+// --- PTT (Mic opens strictly while holding PTT and releases immediately on stop) ---
+let pttPending = false;
+
+function releaseMicStream() {
+  if (micNode) {
+    try { micNode.proc.disconnect(); } catch (_) {}
+    try { micNode.src.disconnect(); } catch (_) {}
+    micNode = null;
+  }
+  if (micStream) {
+    try {
+      micStream.getTracks().forEach((t) => {
+        try { t.stop(); } catch (_) {}
+      });
+    } catch (_) {}
+    micStream = null;
+  }
+}
+
+window.addEventListener('beforeunload', releaseMicStream);
+window.addEventListener('pagehide', releaseMicStream);
+
 async function startPtt() {
-  if (isTx || !ws || ws.readyState !== 1) return;
+  if (isTx || pttPending || !ws || ws.readyState !== 1) return;
+  pttPending = true;
   ensureAudio();
+  let stream = null;
   try {
-    if (!micStream) {
-      micStream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, sampleRate: 48000, echoCancellation: true, noiseSuppression: true } });
-    }
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, sampleRate: 48000, echoCancellation: true, noiseSuppression: true } });
   } catch (e) {
+    pttPending = false;
     addFeedCard({ who: 'MIC ERROR', badge: 'PERMISSION', out: true, quote: String(e) });
     return;
   }
+  if (!pttPending || !ws || ws.readyState !== 1) {
+    // User released PTT before getUserMedia resolved — close mic tracks immediately.
+    try { stream.getTracks().forEach((t) => t.stop()); } catch (_) {}
+    pttPending = false;
+    return;
+  }
+  pttPending = false;
+  micStream = stream;
   isTx = true;
   pcmAccum = new Int16Array(0);
   playTone(520, 780, 0.08);
@@ -2102,7 +2132,11 @@ async function startPtt() {
 }
 
 function stopPtt() {
-  if (!isTx) return;
+  pttPending = false;
+  if (!isTx) {
+    releaseMicStream();
+    return;
+  }
   isTx = false;
   setVu(0);
   playTone(680, 440, 0.08);
@@ -2111,11 +2145,7 @@ function stopPtt() {
   pttHint.textContent = 'OR HOLD SPACEBAR · AUTO-STT ON RELEASE';
   speakerBanner.className = 'speaker-banner';
   speakerBanner.innerHTML = '<span>IDLE · STANDBY</span><span>8 KBPS OPUS</span>';
-  if (micNode) {
-    micNode.proc.disconnect();
-    micNode.src.disconnect();
-    micNode = null;
-  }
+  releaseMicStream();
   if (ws && ws.readyState === 1) ws.send(JSON.stringify({ action: 'ptt_stop' }));
 }
 
