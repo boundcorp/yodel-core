@@ -60,25 +60,25 @@ const ACCESSORIES = [
 
 const BYO_SPEAKERS_MODES = [
   {
-    tag: 'AIRPODS & BT · WITH PHONE',
-    accent: 'text-[var(--yodel-live)] border-[var(--yodel-live)]/40 bg-[var(--yodel-live)]/10',
-    title: 'Keep AirPods Paired to Your Phone — Never Lose Wake Words',
-    body: 'Clip the Yodel Pod to your collar or strap while your AirPods stay paired natively to your iPhone or Android for stereo Spotify. Because always-on wake detection and voice capture run on the Pod’s own wind-shielded collar mic, your phone never opens a mic session, Spotify never pauses or drops into mono phone-call mode, and incoming crew voice ducks cleanly over your music (falling back to the Pod’s collar speaker if your phone dies).',
-    highlights: ['On-Device Wake Active', 'Native Stereo A2DP', 'Zero HFP Mono Drop'],
-  },
-  {
-    tag: 'AIRPODS & BT · PHONE-FREE',
-    accent: 'text-[var(--yodel-repaired)] border-[var(--yodel-repaired)]/40 bg-[var(--yodel-repaired)]/10',
-    title: 'Leave Your Phone Behind — Pair Earbuds Straight to the Pod',
-    body: 'Going completely phone-free? Pair AirPods or any Bluetooth headphones directly to the Yodel Pod as an output-only A2DP stereo receiver for crisp incoming crew audio, while the Pod’s collar mic handles wake words and voice TX over 915 MHz LoRa. You get clear audio without ever forcing earbuds into low-bandwidth HFP mic mode.',
-    highlights: ['100% Phone-Free', 'Collar Mic TX + Wake', 'Crisp A2DP RX'],
-  },
-  {
-    tag: 'WIRED 3.5 MM & LOCKING KITS',
+    tag: 'WIRED 3.5 MM & LOCKING KITS · WAKE + PTT',
     accent: 'text-[var(--yodel-beacon)] border-[var(--yodel-beacon)]/40 bg-[var(--yodel-beacon)]/10',
-    title: 'Plug In Any Wired Headset, Helmet Kit, or Earbuds',
-    body: 'Use Yodel’s locking Helmet Audio Kit, Audio Headband, or Shoulder Mic — or plug in your own favorite wired 3.5 mm TRRS earbuds or helmet speakers. The Pod receives stereo music from your phone over Bluetooth A2DP and hardware-ducks it by -18 dB the instant you key up or speak your wake word — with zero extra batteries to charge.',
-    highlights: ['Hardware -18 dB Duck', 'Zero Extra Batteries', 'Works With Any 3.5 mm TRRS'],
+    title: 'Plug In Any Wired Headset for On-Device Wake Words & Inline PTT',
+    body: 'Use Yodel’s locking Helmet Audio Kit, Audio Headband, or Shoulder Mic — or plug in your own wired 3.5 mm TRRS headset. The Yodel Pod runs voice-trained on-device wake words and inline PTT directly on-chip while hardware-ducking stereo music by -18 dB — with zero phone mic left open.',
+    highlights: ['On-Device Wake Words', 'Inline Wired PTT', 'Hardware -18 dB Duck'],
+  },
+  {
+    tag: 'BLUETOOTH · WITH PHONE',
+    accent: 'text-[var(--yodel-live)] border-[var(--yodel-live)]/40 bg-[var(--yodel-live)]/10',
+    title: 'Use Any Bluetooth Headset — Push PTT on Puck or Phone',
+    body: 'Prefer your own Bluetooth earbuds or helmet speakers? Keep any Bluetooth headset paired natively to your phone for uninterrupted stereo Spotify, and press the tactile PTT paddle on your Yodel Puck or phone whenever you want to speak. Zero always-on phone mic, zero robotic HFP mono drops.',
+    highlights: ['Native Stereo A2DP', 'Puck or Phone PTT', 'Zero Always-On Mic'],
+  },
+  {
+    tag: 'BLUETOOTH · PHONE-FREE',
+    accent: 'text-[var(--yodel-repaired)] border-[var(--yodel-repaired)]/40 bg-[var(--yodel-repaired)]/10',
+    title: 'Leave Your Phone Behind — Pair Any Bluetooth Headset to the Pod',
+    body: 'Going completely phone-free? Pair any Bluetooth headset directly to the Yodel Pod as an output-only A2DP stereo receiver for crisp incoming crew audio, and press the Pod’s glove-safe PTT paddle to talk over 915 MHz LoRa.',
+    highlights: ['100% Phone-Free', 'Glove-Safe Pod PTT', 'Crisp A2DP RX'],
   },
 ];
 
@@ -250,20 +250,20 @@ export function DevicePage() {
         </div>
       </section>
 
-      {/* Bring Your Own Speakers (AirPods, Bluetooth & Wired 3.5 mm) */}
+      {/* Bring Your Own Speakers (Any Bluetooth Headset & Wired 3.5 mm) */}
       <section className="space-y-4 rounded-3xl border border-[var(--yodel-border)] bg-[var(--yodel-surface)] p-6 md:p-8">
         <div className="space-y-1">
           <div className="font-mono text-xs font-black tracking-widest text-[var(--yodel-repaired)] uppercase">
-            Bring Your Own Speakers · AirPods, Bluetooth &amp; Wired 3.5 mm
+            Bring Your Own Speakers · Any Bluetooth Headset &amp; Wired 3.5 mm
           </div>
           <h2 className="text-2xl font-black tracking-tight">
-            Use the Headphones You Already Love — Without Losing Wake Words
+            Wired Headsets for Wake Words — or Use Any Bluetooth Headset
           </h2>
           <p className="max-w-3xl text-sm text-[var(--yodel-text-secondary)]">
-            Standard phone apps pause your music or degrade Bluetooth audio to robotic mono the
-            moment you turn on always-on wake words. Because the Yodel Pod puts the wake-word DSP
-            and wind-shielded MEMS microphone right on your collar, AirPods, Bluetooth earbuds, and
-            wired headsets all keep crisp stereo audio.
+            Phone apps pause your music and drain battery when they leave the mic open. With the
+            Yodel Pod, voice-trained wake words run on-chip with a wired headset (Helmet Kit,
+            Headband, Shoulder Mic, or 3.5 mm TRRS) — or keep any Bluetooth headset in crisp
+            stereo and press PTT on the Pod or your phone.
           </p>
         </div>
 
