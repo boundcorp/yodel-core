@@ -164,7 +164,7 @@ export function HomePage({ daylight = false }: { daylight?: boolean }) {
             <p className="mt-2 text-sm leading-relaxed text-[var(--yodel-text-secondary)]">
               Deploy <code className={CODE_CLS}>server/</code> via Docker Compose for air-gapped{' '}
               <code className={CODE_CLS}>LOCAL_ACCOUNTS</code>, USB T1000-E RF-IP gatewaying, and{' '}
-              <code className={CODE_CLS}>django-ergo</code> bots — or visit{' '}
+              folder-based voice &amp; system-administration bots — or visit{' '}
               <strong className="text-[var(--yodel-text)]">YodelChat.com</strong> for managed Cloud
               accounts and Yodel Pod hardware.
             </p>

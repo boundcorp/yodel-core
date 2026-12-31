@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Link, Navigate, NavLink, Route, Routes } from 'react-router-dom';
+import { Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
 
+import { BotsPage } from './pages/BotsPage';
 import { BuildPage } from './pages/BuildPage';
 import { DevicePage } from './pages/DevicePage';
 import { DocsPage } from './pages/DocsPage';
@@ -12,14 +13,16 @@ import { assetUrl } from './utils/assetUrl';
 const NAV_ITEMS = [
   { to: '/', label: 'Overview' },
   { to: '/build', label: 'Build DIY' },
-  { to: '/self-host', label: 'Self-Host & Bots' },
   { to: '/docs', label: 'Docs' },
-  { to: '/protocol', label: 'Protocol' },
 ];
+
+const DOCS_ROUTES = ['/docs', '/self-host', '/bots', '/protocol'];
 
 const YODEL_CLOUD_URL = 'https://yodelchat.com';
 
 export default function App() {
+  const location = useLocation();
+  const isDocsRoute = DOCS_ROUTES.some((p) => location.pathname.startsWith(p));
   const [daylight, setDaylight] = useState(() => {
     if (typeof window === 'undefined') return false;
     const isDay = new URLSearchParams(window.location.search).get('theme') === 'daylight';
@@ -58,13 +61,14 @@ export default function App() {
                 key={item.to}
                 to={item.to}
                 end={item.to === '/'}
-                className={({ isActive }) =>
-                  `inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-bold transition ${
-                    isActive
+                className={({ isActive }) => {
+                  const active = isActive || (item.to === '/docs' && isDocsRoute);
+                  return `inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-bold transition ${
+                    active
                       ? 'bg-[var(--yodel-beacon)]/15 text-[var(--yodel-beacon)]'
                       : 'text-[var(--yodel-text-secondary)] hover:text-[var(--yodel-text)]'
-                  }`
-                }
+                  }`;
+                }}
               >
                 <span>{item.label}</span>
               </NavLink>
@@ -95,13 +99,14 @@ export default function App() {
               key={item.to}
               to={item.to}
               end={item.to === '/'}
-              className={({ isActive }) =>
-                `shrink-0 rounded-lg px-2.5 py-1 text-xs font-bold transition ${
-                  isActive
+              className={({ isActive }) => {
+                const active = isActive || (item.to === '/docs' && isDocsRoute);
+                return `shrink-0 rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                  active
                     ? 'bg-[var(--yodel-beacon)]/15 text-[var(--yodel-beacon)]'
                     : 'text-[var(--yodel-text-secondary)]'
-                }`
-              }
+                }`;
+              }}
             >
               {item.label}
             </NavLink>
@@ -122,6 +127,7 @@ export default function App() {
           <Route path="/" element={<HomePage daylight={daylight} />} />
           <Route path="/build" element={<BuildPage />} />
           <Route path="/self-host" element={<SelfHostPage />} />
+          <Route path="/bots" element={<BotsPage />} />
           <Route path="/docs" element={<DocsPage />} />
           <Route path="/protocol" element={<ProtocolPage />} />
           <Route path="/device" element={<DevicePage />} />
@@ -138,7 +144,10 @@ export default function App() {
               Build DIY
             </Link>
             <Link to="/self-host" className="hover:text-[var(--yodel-text)]">
-              Self-Host &amp; Bots
+              Self-Host
+            </Link>
+            <Link to="/bots" className="hover:text-[var(--yodel-text)]">
+              Voice Bots
             </Link>
             <Link to="/docs" className="hover:text-[var(--yodel-text)]">
               Docs

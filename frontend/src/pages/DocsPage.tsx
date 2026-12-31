@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 
+import { DocsSubNav } from '../components/DocsSubNav';
+
 const CODE_CLS =
   'rounded bg-[var(--yodel-panel)] px-1.5 py-0.5 font-mono text-[0.88em] text-[var(--yodel-text)]';
 
@@ -74,6 +76,7 @@ export function DocsPage() {
 
   return (
     <div className="space-y-8">
+      <DocsSubNav />
       {/* Compact Page Title Bar */}
       <header className="border-b border-[var(--yodel-border)] pb-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -101,13 +104,13 @@ export function DocsPage() {
               to="/self-host"
               className="rounded-lg border border-[var(--yodel-live)]/50 bg-[var(--yodel-live)]/10 px-3.5 py-2 text-xs font-extrabold text-[var(--yodel-live)] hover:bg-[var(--yodel-live)]/20"
             >
-              SELF-HOST &amp; BOTS →
+              SELF-HOST →
             </Link>
             <Link
-              to="/protocol"
+              to="/bots"
               className="rounded-lg border border-[var(--yodel-border)] bg-[var(--yodel-surface)] px-3.5 py-2 text-xs font-extrabold text-[var(--yodel-text)] hover:border-[var(--yodel-repaired)]"
             >
-              PROTOCOL v2/v3 SPEC →
+              VOICE BOTS →
             </Link>
           </div>
         </div>
@@ -626,8 +629,9 @@ pio run -e t1000e -e t1000e_relay
                     mobile &amp; browser)
                   </li>
                   <li>
-                    • <code className={CODE_CLS}>django-ergo</code> crew bots (<code className={CODE_CLS}>@scout</code>{' '}
-                    &amp; <code className={CODE_CLS}>@ergo</code>) over 1:1 DMs and hosted channels
+                    • Folder-based crew bots (<code className={CODE_CLS}>@scout</code> &amp; the{' '}
+                    <code className={CODE_CLS}>@sysadmin</code> system-administration bot) over 1:1
+                    DMs and hosted channels
                     with pluggable LLM tools &amp; auto-summarization
                   </li>
                 </ul>

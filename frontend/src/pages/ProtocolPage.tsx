@@ -1,9 +1,11 @@
 import { CrewGpsProtocolDemo } from '../components/CrewGpsProtocolDemo';
+import { DocsSubNav } from '../components/DocsSubNav';
 import { LoraAirtimeCalculator } from '../components/LoraAirtimeCalculator';
 
 export function ProtocolPage() {
   return (
     <div className="space-y-10">
+      <DocsSubNav />
       <header className="space-y-3">
         <div className="text-xs font-black tracking-widest text-[var(--yodel-repaired)] uppercase">
           Yodel Wire Specification · Version 2 / 3 (Ed25519 Signed)
