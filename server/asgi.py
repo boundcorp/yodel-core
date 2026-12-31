@@ -43,7 +43,7 @@ from yodel_django.background_stt import BACKGROUND_STT
 from yodel_django.config_loader import sync_toml_to_db
 from yodel_django.crew_archive import ONLINE_CREW_ARCHIVE
 from yodel_django.identity_v3 import verify_session_token
-from yodel_django.models import Crew, IdentityHandle, ServerConfig
+from yodel_django.models import Crew, CrewMembership, IdentityHandle, ServerConfig
 from yodel_django.rf_gateway import RF_GATEWAY, SWARM_NACK_CACHE
 from yodel_django.views import _get_bot_identity
 from yodel_django.ws_security import (
@@ -110,8 +110,16 @@ if _serial_port:
     RF_GATEWAY.enabled = True
 
 
+_rf_topics_env = os.environ.get("YODEL_RF_TOPICS", "").strip()
+if _rf_topics_env:
+    RF_GATEWAY.allowed_topics = {t.strip().lower() for t in _rf_topics_env.split(",") if t.strip()}
+
+
 async def _broadcast_rf_packet_to_active_topics(wire: bytes) -> None:
     topics = set(yodel_base.BROKER.raw_clients.keys()) | set(yodel_base.BROKER.console_clients.keys())
+    allowed = getattr(RF_GATEWAY, "allowed_topics", None)
+    if allowed:
+        topics &= allowed
     for topic in list(topics):
         await yodel_base.BROKER.broadcast_wire(topic, wire, source="rf")
 
@@ -213,6 +221,50 @@ def _get_public_crews_payload() -> list:
         close_old_connections()
 
 
+@sync_to_async
+def _resolve_ws_topic_rbac(topic: str, user, bearer_ident) -> dict:
+    """Resolve CrewMembership RBAC (membership, can_tx, allowed_rooms) for hosted ONLINE crews."""
+    close_old_connections()
+    try:
+        from django.db.models import Q
+
+        matched_crew = None
+        for c in Crew.objects.filter(crew_type=Crew.CREW_TYPE_ONLINE).select_related("owner"):
+            if yodel_base.compute_crew_topic_hex(c.passphrase) == topic:
+                matched_crew = c
+                break
+        if matched_crew is None:
+            return {"managed": False, "allowed": True, "can_tx": True, "allowed_rooms": None}
+
+        cfg = ServerConfig.objects.select_related("owner").first()
+        if user is not None and (
+            user.is_superuser
+            or (cfg and cfg.owner_id == user.id)
+            or matched_crew.owner_id == user.id
+        ):
+            return {"managed": True, "allowed": True, "can_tx": True, "allowed_rooms": None}
+
+        q = Q()
+        if user is not None:
+            q |= Q(user=user)
+        if bearer_ident and bearer_ident.get("sub"):
+            q |= Q(user_pub_hex=bearer_ident["sub"])
+        mem = CrewMembership.objects.filter(crew=matched_crew).filter(q).first() if q else None
+        if mem is not None:
+            rooms = mem.allowed_rooms_list()
+            return {
+                "managed": True,
+                "allowed": True,
+                "can_tx": bool(mem.can_tx),
+                "allowed_rooms": set(rooms) if rooms else None,
+            }
+        if matched_crew.is_public or (cfg and cfg.auth_mode == ServerConfig.AUTH_MODE_OPEN_KEYPAIR):
+            return {"managed": True, "allowed": True, "can_tx": True, "allowed_rooms": None}
+        return {"managed": True, "allowed": False, "can_tx": False, "allowed_rooms": set()}
+    finally:
+        close_old_connections()
+
+
 async def _handle_raw_ws(scope, receive, send):
     raw_qs = scope.get("query_string", b"")
     qs = urllib.parse.parse_qs(raw_qs.decode("utf-8", errors="ignore"))
@@ -235,9 +287,24 @@ async def _handle_raw_ws(scope, receive, send):
         await send({"type": "websocket.close", "code": 4401})
         return
 
+    ws_user = auth["cookie_user"] or (auth["bound_user"] if auth["bound_user_active"] else None)
+    rbac = await _resolve_ws_topic_rbac(topic, ws_user, auth["bearer_ident"])
+    if not rbac["allowed"]:
+        print(f"[yodel-base] /ws RBAC rejected (topic={topic[:8]}...)", flush=True)
+        await send({"type": "websocket.close", "code": 4403})
+        return
+
     await send({"type": "websocket.accept"})
     adapter = AsgiWebSocketAdapter(send)
     yodel_base.BROKER.add_raw(topic, adapter)
+    _tx_types = {
+        yodel_base.TYPE_CLIP_FRAME,
+        yodel_base.TYPE_CLIP_END,
+        yodel_base.TYPE_CLIP_TRANSCRIPT,
+        yodel_base.TYPE_LOCATION_PIN,
+        yodel_base.TYPE_MEDIA_CHUNK,
+        yodel_base.TYPE_MEDIA_END,
+    }
     try:
         while True:
             ev = await receive()
@@ -246,6 +313,13 @@ async def _handle_raw_ws(scope, receive, send):
             if ev["type"] == "websocket.receive":
                 raw = ev.get("bytes")
                 if is_valid_raw_ws_packet(raw):
+                    pkt_type = raw[0] & 0x0F
+                    room_id = (raw[1] << 8) | raw[2]
+                    if pkt_type in _tx_types:
+                        if not rbac["can_tx"]:
+                            continue
+                        if rbac["allowed_rooms"] is not None and room_id not in rbac["allowed_rooms"]:
+                            continue
                     await yodel_base.BROKER.broadcast_wire(topic, raw, exclude_raw=adapter)
     finally:
         adapter.closed = True
@@ -386,9 +460,12 @@ async def _handle_console_ws(scope, receive, send):
                 act = data.get("action")
                 if act == "configure":
                     yodel_base.BROKER.remove_console(sess.topic, sess)
-                    req_sid = data.get("senderId")
-                    if isinstance(req_sid, int) and 1 <= req_sid <= 0xFFFE:
-                        sess.sender_id = req_sid
+                    # Only allow client-supplied senderId in unauthenticated guest mode;
+                    # authenticated console users keep their server-assigned senderId to prevent impersonation.
+                    if user is None:
+                        req_sid = data.get("senderId")
+                        if isinstance(req_sid, int) and 1 <= req_sid <= 0xFFFE:
+                            sess.sender_id = req_sid
                     sess.device_cert_bytes = _get_bot_identity().issue_console_device_cert(sess.sender_id)
                     sess.passphrase = str(data.get("passphrase", "open-mesh") or "open-mesh")
                     req_cs = str(data.get("callsign", sess.callsign) or default_console_callsign).strip()[:16]

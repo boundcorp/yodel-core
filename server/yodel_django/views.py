@@ -542,11 +542,24 @@ def auth_verify_view(request: HttpRequest) -> JsonResponse:
     ch.used = True
     ch.save(update_fields=["used"])
 
+    cfg = _get_server_cfg()
     bound_handle = None
-    if req_handle:
+    existing_for_key = IdentityHandle.objects.select_related("django_user").filter(user_pub_hex=ch.user_pub_hex).first()
+
+    # In LOCAL_ACCOUNTS / CLOUD_FEDERATED, forbid self-asserted unbound IdentityHandle creation.
+    if cfg.auth_mode != ServerConfig.AUTH_MODE_OPEN_KEYPAIR:
+        if existing_for_key is None or existing_for_key.django_user is None:
+            return JsonResponse(
+                {"error": f"Account enrollment or federation required in {cfg.auth_mode} mode"},
+                status=403,
+            )
+        if not existing_for_key.django_user.is_active:
+            return JsonResponse({"error": "Account is disabled on this server"}, status=403)
+        bound_handle = existing_for_key.handle
+    elif req_handle:
         if not _HANDLE_RE.match(req_handle):
             return JsonResponse({"error": "Handle must be 2-31 lowercase alphanumeric/._- chars"}, status=400)
-        existing = IdentityHandle.objects.filter(handle=req_handle).first()
+        existing = IdentityHandle.objects.select_related("django_user").filter(handle=req_handle).first()
         if existing is not None and existing.user_pub_hex != ch.user_pub_hex:
             return JsonResponse(
                 {
@@ -555,13 +568,15 @@ def auth_verify_view(request: HttpRequest) -> JsonResponse:
                 },
                 status=409,
             )
+        if existing is not None and existing.django_user is not None and not existing.django_user.is_active:
+            return JsonResponse({"error": "Account is disabled on this server"}, status=403)
         if existing is None:
             IdentityHandle.objects.create(handle=req_handle, user_pub_hex=ch.user_pub_hex)
         bound_handle = req_handle
-    else:
-        existing_for_key = IdentityHandle.objects.filter(user_pub_hex=ch.user_pub_hex).first()
-        if existing_for_key:
-            bound_handle = existing_for_key.handle
+    elif existing_for_key:
+        if existing_for_key.django_user is not None and not existing_for_key.django_user.is_active:
+            return JsonResponse({"error": "Account is disabled on this server"}, status=403)
+        bound_handle = existing_for_key.handle
 
     token = issue_session_token(
         secret_key=django_settings.SECRET_KEY,
@@ -981,20 +996,37 @@ def crew_roster_view(request: HttpRequest, slug: str) -> JsonResponse:
 
 
 def _resolve_actor(request: HttpRequest):
-    """Returns (django_user | None, bearer_identity | None, handle_str)."""
-    user = request.user if request.user.is_authenticated else None
+    """Returns (django_user | None, bearer_identity | None, handle_str).
+    Enforces active bound Django users identically to ws_security.authorize_raw_ws so
+    disabled users or self-asserted handles in LOCAL_ACCOUNTS / CLOUD_FEDERATED are rejected.
+    """
+    cfg = _get_server_cfg()
+    user = request.user if (request.user.is_authenticated and request.user.is_active) else None
     ident = _extract_bearer_identity(request)
     handle = ""
-    if ident and (ident.get("hdl") or ident.get("handle")):
-        handle = str(ident.get("hdl") or ident.get("handle")).strip().lower()
+
+    if ident is not None:
+        ih = IdentityHandle.objects.select_related("django_user").filter(user_pub_hex=ident["sub"]).first()
+        if ih is not None and ih.django_user is not None:
+            if not ih.django_user.is_active:
+                # Immediately revoke Bearer tokens for disabled accounts
+                return (user, None, user.username.strip().lower() if user else "")
+            if user is None:
+                user = ih.django_user
+            handle = ih.handle
+        else:
+            # Unbound Bearer token: only permitted in OPEN_KEYPAIR mode
+            if cfg.auth_mode != ServerConfig.AUTH_MODE_OPEN_KEYPAIR:
+                return (user, None, user.username.strip().lower() if user else "")
+            if ih is not None:
+                handle = ih.handle
+            elif ident.get("hdl") or ident.get("handle"):
+                handle = str(ident.get("hdl") or ident.get("handle")).strip().lower()
     elif user is not None:
         handle = user.username.strip().lower()
-    if user is None and ident is not None:
-        ih = IdentityHandle.objects.select_related("django_user").filter(user_pub_hex=ident["sub"]).first()
-        if ih and ih.django_user and ih.django_user.is_active:
-            user = ih.django_user
-            if not handle:
-                handle = ih.handle
+
+    if not handle and user is not None:
+        handle = user.username.strip().lower()
     return user, ident, handle
 
 
@@ -1006,8 +1038,9 @@ def _actor_crew_role(cfg: ServerConfig, crew: Crew, user, ident, handle: str) ->
         q |= Q(user=user)
     if ident and ident.get("sub"):
         q |= Q(user_pub_hex=ident["sub"])
-    if handle:
-        q |= Q(handle=handle)
+    # Only match pre-provisioned handle rows when backed by an authenticated active Django user
+    if handle and user is not None:
+        q |= Q(handle=handle, user__isnull=True)
     if q:
         mem = CrewMembership.objects.filter(crew=crew).filter(q).first()
         if mem:
@@ -1073,8 +1106,15 @@ def auth_federate_view(request: HttpRequest) -> JsonResponse:
 
     req_handle = str(body.get("handle", "")).strip().lower().lstrip("@")
     cert_hex = str(body.get("deviceCertHex", "")).strip().lower()
+    challenge_id = str(body.get("challengeId", "")).strip()
+    sig_hex = str(body.get("signatureHex", "")).strip().lower()
     if not _HANDLE_RE.match(req_handle) or not cert_hex:
         return JsonResponse({"error": "Valid handle and deviceCertHex required"}, status=400)
+    if not challenge_id or not sig_hex:
+        return JsonResponse(
+            {"error": "Signed AuthChallenge (challengeId + signatureHex) required to prove DeviceCert possession"},
+            status=401,
+        )
 
     try:
         cert = DeviceCert.from_bytes(bytes.fromhex(cert_hex))
@@ -1082,6 +1122,22 @@ def auth_federate_view(request: HttpRequest) -> JsonResponse:
         cert = None
     if cert is None or not cert.verify():
         return JsonResponse({"error": "Invalid DeviceCert signature"}, status=400)
+
+    # Verify proof-of-possession of cert.device_pub over single-use server AuthChallenge
+    ch = AuthChallenge.objects.filter(challenge_id=challenge_id).first()
+    if ch is None or ch.used or ch.expires_at < timezone.now():
+        return JsonResponse({"error": "Challenge missing, expired, or already used"}, status=401)
+    if ch.device_pub_hex != cert.device_pub_hex or ch.user_pub_hex != cert.user_pub_hex:
+        return JsonResponse({"error": "Challenge does not match DeviceCert keys"}, status=401)
+    try:
+        sig_bytes = bytes.fromhex(sig_hex)
+        nonce_bytes = bytes.fromhex(ch.nonce_hex)
+    except ValueError:
+        return JsonResponse({"error": "Invalid hex signature"}, status=400)
+    if not verify_ed25519(cert.device_pub, nonce_bytes, sig_bytes):
+        return JsonResponse({"error": "Ed25519 challenge signature verification failed"}, status=401)
+    ch.used = True
+    ch.save(update_fields=["used"])
 
     cloud_rec = _fetch_cloud_handle_record(cfg.cloud_issuer_url, req_handle)
     if cloud_rec is None:

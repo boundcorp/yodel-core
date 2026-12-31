@@ -1164,19 +1164,46 @@ class OnlineCrewsRbacFederationAndNetsplitTests(TestCase):
         CrewMembership.objects.create(crew=crew, handle="leeward", role=CrewMembership.ROLE_OWNER)
 
         root_priv = Ed25519PrivateKey.generate()
-        dev_pub = Ed25519PrivateKey.generate().public_key().public_bytes(
+        dev_priv = Ed25519PrivateKey.generate()
+        dev_pub = dev_priv.public_key().public_bytes(
             serialization.Encoding.Raw, serialization.PublicFormat.Raw
         )
         root_pub_hex = root_priv.public_key().public_bytes(
             serialization.Encoding.Raw, serialization.PublicFormat.Raw
         ).hex()
         cert = DeviceCert.issue(root_priv, dev_pub, device_id=0x7777)
+        cert_hex = cert.to_bytes().hex()
 
-        # Valid federated match from https://yodelchat.com
+        # F-AUTH-001 regression: static public DeviceCert alone without signed AuthChallenge -> 401
+        r_no_ch = Client().post(
+            "/api/auth/federate",
+            data=json.dumps({"handle": "leeward", "deviceCertHex": cert_hex}),
+            content_type="application/json",
+        )
+        self.assertEqual(r_no_ch.status_code, 401)
+
+        def _make_signed_challenge():
+            rc = Client().post(
+                "/api/auth/challenge",
+                data=json.dumps({"deviceCertHex": cert_hex}),
+                content_type="application/json",
+            )
+            self.assertEqual(rc.status_code, 200)
+            ch_data = rc.json()
+            sig_hex = dev_priv.sign(bytes.fromhex(ch_data["nonceHex"])).hex()
+            return ch_data["challengeId"], sig_hex
+
+        # Valid federated match from https://yodelchat.com with signed challenge
+        ch_id, sig_hex = _make_signed_challenge()
         with patch("yodel_django.views._fetch_cloud_handle_record", return_value={"handle": "leeward", "userPubHex": root_pub_hex}):
             r_ok = Client().post(
                 "/api/auth/federate",
-                data=json.dumps({"handle": "leeward", "deviceCertHex": cert.to_bytes().hex()}),
+                data=json.dumps({
+                    "handle": "leeward",
+                    "deviceCertHex": cert_hex,
+                    "challengeId": ch_id,
+                    "signatureHex": sig_hex,
+                }),
                 content_type="application/json",
             )
         self.assertEqual(r_ok.status_code, 200)
@@ -1188,11 +1215,17 @@ class OnlineCrewsRbacFederationAndNetsplitTests(TestCase):
         self.assertTrue(IdentityHandle.objects.filter(handle="leeward", user_pub_hex=root_pub_hex).exists())
 
         # Spoofed key mismatch -> 403 KEY_COLLISION
+        ch_id2, sig_hex2 = _make_signed_challenge()
         other_hex = "f" * 64
         with patch("yodel_django.views._fetch_cloud_handle_record", return_value={"handle": "leeward", "userPubHex": other_hex}):
             r_spoof = Client().post(
                 "/api/auth/federate",
-                data=json.dumps({"handle": "leeward", "deviceCertHex": cert.to_bytes().hex()}),
+                data=json.dumps({
+                    "handle": "leeward",
+                    "deviceCertHex": cert_hex,
+                    "challengeId": ch_id2,
+                    "signatureHex": sig_hex2,
+                }),
                 content_type="application/json",
             )
         self.assertEqual(r_spoof.status_code, 403)
@@ -1496,7 +1529,7 @@ class DjangoErgoBotsAndDmFirstTests(TestCase):
         self.assertNotIn("north ridge", r_leak.json()["botReply"]["body"])
         self.assertIn("not enabled on any crew you belong to", r_leak.json()["botReply"]["body"])
 
-        # 7. @ergo bridge lists bots & delegates to mocked Ergonaut server
+        # 7. @ergo bridge denies outsiders / unbound users (F-BOT-001) and works once bound to crew
         prev_ergo = bots_runtime._ERGONAUT_CALLER
         try:
             def _fake_ergo(method, path, payload=None):
@@ -1507,6 +1540,18 @@ class DjangoErgoBotsAndDmFirstTests(TestCase):
                 return {"ok": False, "error": "unexpected"}
 
             bots_runtime._ERGONAUT_CALLER = _fake_ergo
+            r_ergo_denied = c_out.post("/api/dms/ergo/messages", data=json.dumps({"body": "list bots"}), content_type="application/json")
+            self.assertEqual(r_ergo_denied.status_code, 200)
+            self.assertIn("Access denied", r_ergo_denied.json()["botReply"]["body"])
+
+            # Owner binds @ergo to bound-corp crew -> authorized members can now use @ergo
+            r_bind_ergo = c_own.post(
+                "/api/crews/bound-corp/bots",
+                data=json.dumps({"botName": "ergo", "triggerMode": "DM_ONLY", "replyMode": "CAPTION_ONLY"}),
+                content_type="application/json",
+            )
+            self.assertEqual(r_bind_ergo.status_code, 200)
+
             r_ergo_list = c_own.post("/api/dms/ergo/messages", data=json.dumps({"body": "list bots"}), content_type="application/json")
             self.assertEqual(r_ergo_list.status_code, 200)
             self.assertIn("@boundcorp", r_ergo_list.json()["botReply"]["body"])

@@ -400,17 +400,10 @@ class OnlineCrewArchiver:
         if pkt_type not in (TYPE_CLIP_END, TYPE_BEACON, TYPE_CLIP_TRANSCRIPT, TYPE_LOCATION_PIN):
             return
 
-        pre_packed_audio_b64: Optional[str] = None
-        if pkt_type == TYPE_CLIP_END:
-            meta = self._topic_to_crew.get(topic)
-            if meta is not None:
-                _, room_id, sender_id, clip_id, _, _ = struct.unpack(">BHHHBI", wire[:12])
-                buf = self._clip_frames.pop((topic, room_id, sender_id, clip_id), None)
-                if buf and buf.frames:
-                    pre_packed_audio_b64 = pack_clip_audio_b64(buf.codec_id, buf.frames)
-
-        # Schedule DB archival without blocking live packet forwarding
-        asyncio.create_task(self._archive_async(topic, bytes(wire), pre_packed_audio_b64))
+        # Schedule DB archival without blocking live packet forwarding.
+        # IMPORTANT: Never pop self._clip_frames before AEAD open_packet() succeeds inside
+        # process_wire_sync(), or an unauthenticated 24B CLIP_END header could wipe buffered audio.
+        asyncio.create_task(self._archive_async(topic, bytes(wire), None))
 
     def _process_wire_with_db_cleanup(
         self, topic: str, wire: bytes, *, pre_packed_audio_b64: Optional[str] = None

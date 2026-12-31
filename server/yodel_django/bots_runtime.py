@@ -677,7 +677,15 @@ def _handle_scout_message(
     )
 
 
-def _handle_ergo_message(text: str) -> str:
+def _handle_ergo_message(tk: YodelChannelToolkit, text: str) -> str:
+    # Restrict @ergo strictly to local server staff/owner or members of a crew with an active @ergo binding
+    u = tk.actor_user
+    is_admin = bool(u is not None and u.is_active and (u.is_superuser or u.is_staff))
+    if not is_admin:
+        bindings = tk.accessible_bindings()
+        if not bindings:
+            return "Access denied: @ergo requires server admin privileges or an active crew @ergo bot binding."
+
     clean = text.strip()
     low = clean.lower()
     if low in ("bots", "list bots", "list", "whoami", "help"):
@@ -735,7 +743,7 @@ def maybe_reply_to_bot_dm(
     if bot_name == "scout":
         reply_text = _handle_scout_message(tk, text=text, crew_slug=crew_slug, lat=lat, lon=lon)
     elif bot_name == "ergo":
-        reply_text = _handle_ergo_message(text=text)
+        reply_text = _handle_ergo_message(tk, text=text)
     else:
         reply_text = f"{bot_def.display_name} ({bot_def.description}) received: {text[:120]}"
 

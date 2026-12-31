@@ -82,10 +82,13 @@ def format_serial_tx_command(wire: bytes, *, sf10: bool = False) -> str:
 
 def parse_serial_rx_frame(line: str) -> Optional[Tuple[Optional[int], int, int, float, bytes]]:
     """
-    Parse hardened `YRX2,<tsMs>,<sf>,<rssiDbm>,<snrQuarterDb>,<HEX>*<CRC8>` or legacy
-    `YRX,<rssiDbm>,<snrQuarterDb>,<HEX>` into `(ts_ms, sf, rssi_dbm, snr_db, wire_bytes)`.
+    Parse hardened `YRX2,<tsMs>,<sf>,<rssiDbm>,<snrQuarterDb>,<HEX>*<CRC8>` (mandatory CRC-8)
+    or legacy `YRX,<rssiDbm>,<snrQuarterDb>,<HEX>` into `(ts_ms, sf, rssi_dbm, snr_db, wire_bytes)`.
     """
-    body = verify_and_strip_crc8(line)
+    raw_s = line.strip()
+    if raw_s.startswith("YRX2,") and "*" not in raw_s:
+        return None
+    body = verify_and_strip_crc8(raw_s)
     if body is None:
         return None
     if body.startswith("YRX2,"):
@@ -139,7 +142,7 @@ def increment_hop_if_allowed(wire: bytes) -> Optional[bytes]:
     if len(wire) < MIN_WIRE_BYTES:
         return None
     ver = (wire[0] >> 4) & 0x0F
-    if ver != PROTO_VERSION:
+    if ver not in (PROTO_VERSION, 3):
         return None
     hop = (wire[7] >> 4) & 0x0F
     max_hops = wire[7] & 0x0F
@@ -441,12 +444,26 @@ class T1000eSerialGateway:
             await self._broadcast_rf_to_ip(fwd)
         return True
 
-    async def on_ip_wire_packet(self, _topic: str, wire: bytes, source: str = "ip") -> bool:
-        """Forward an IP-originated Yodel v2 packet out to the attached T1000-E LoRa puck."""
+    async def on_ip_wire_packet(self, topic: str, wire: bytes, source: str = "ip") -> bool:
+        """Forward an IP-originated Yodel v2/v3 packet out to the attached T1000-E LoRa puck."""
         if not self.connected or self._serial_write_fn is None:
             return False
         if source == "rf":
             # Never loop RF-originated packets back out onto LoRa
+            return False
+        allowed = getattr(self, "allowed_topics", None)
+        if allowed and topic not in allowed:
+            return False
+        # Per-second LoRa TX airtime rate-limit (protects 915 MHz ISM from IP flood)
+        now = time.monotonic()
+        win = getattr(self, "_tx_rate_window", None)
+        if win is None:
+            win = deque()
+            self._tx_rate_window = win
+        while win and now - win[0] > 1.0:
+            win.popleft()
+        if len(win) >= getattr(self, "max_tx_per_sec", 20):
+            self.tx_rf_dropped_backpressure += 1
             return False
         if len(wire) < MIN_WIRE_BYTES:
             return False
@@ -469,6 +486,7 @@ class T1000eSerialGateway:
         cmd = format_serial_tx_command(fwd, sf10=self.default_sf10)
         try:
             self._serial_write_fn(cmd)
+            win.append(now)
             self.tx_rf_packets += 1
             self.puck_queue_depth = min(self.puck_queue_cap, self.puck_queue_depth + 1)
             return True
