@@ -82,6 +82,7 @@ if _db_url.startswith(("postgres://", "postgresql://")):
             "HOST": _u.hostname or "127.0.0.1",
             "PORT": str(_u.port or 5432),
             "CONN_MAX_AGE": 60,
+            "CONN_HEALTH_CHECKS": True,
         }
     }
 else:

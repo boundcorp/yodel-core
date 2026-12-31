@@ -412,9 +412,20 @@ class OnlineCrewArchiver:
         # Schedule DB archival without blocking live packet forwarding
         asyncio.create_task(self._archive_async(topic, bytes(wire), pre_packed_audio_b64))
 
+    def _process_wire_with_db_cleanup(
+        self, topic: str, wire: bytes, *, pre_packed_audio_b64: Optional[str] = None
+    ) -> bool:
+        from django.db import close_old_connections
+
+        close_old_connections()
+        try:
+            return self.process_wire_sync(topic, wire, pre_packed_audio_b64=pre_packed_audio_b64)
+        finally:
+            close_old_connections()
+
     async def _archive_async(self, topic: str, wire: bytes, pre_packed_audio_b64: Optional[str] = None) -> None:
         try:
-            await sync_to_async(self.process_wire_sync, thread_sensitive=True)(
+            await sync_to_async(self._process_wire_with_db_cleanup, thread_sensitive=True)(
                 topic, wire, pre_packed_audio_b64=pre_packed_audio_b64
             )
         except Exception as exc:

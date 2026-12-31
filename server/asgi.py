@@ -36,6 +36,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.sessions.backends.db import SessionStore
 from django.core.asgi import get_asgi_application
 from django.core.management import call_command
+from django.db import close_old_connections
 from django.http import parse_cookie
 
 from yodel_django.background_stt import BACKGROUND_STT
@@ -141,65 +142,75 @@ class AsgiWebSocketAdapter:
 
 @sync_to_async
 def _authenticate_ws_request(cookie_header: str, bearer_token: Optional[str]):
-    cfg = ServerConfig.objects.select_related("owner").first()
-    require_auth = cfg.require_browser_auth if cfg else True
-    auth_mode = cfg.auth_mode if cfg else ServerConfig.AUTH_MODE_OPEN_KEYPAIR
+    # ASGI WebSocket handshakes run outside Django's HTTP request signals,
+    # so we must explicitly prune expired/closed DB connections on this thread.
+    close_old_connections()
+    try:
+        cfg = ServerConfig.objects.select_related("owner").first()
+        require_auth = cfg.require_browser_auth if cfg else True
+        auth_mode = cfg.auth_mode if cfg else ServerConfig.AUTH_MODE_OPEN_KEYPAIR
 
-    cookie_user = None
-    if cookie_header:
-        cookies = parse_cookie(cookie_header)
-        session_key = cookies.get(django_settings.SESSION_COOKIE_NAME)
-        if session_key:
-            store = SessionStore(session_key=session_key)
-            uid = store.get("_auth_user_id")
-            if uid:
-                User = get_user_model()
-                cookie_user = User.objects.filter(pk=uid, is_active=True).first()
+        cookie_user = None
+        if cookie_header:
+            cookies = parse_cookie(cookie_header)
+            session_key = cookies.get(django_settings.SESSION_COOKIE_NAME)
+            if session_key:
+                store = SessionStore(session_key=session_key)
+                uid = store.get("_auth_user_id")
+                if uid:
+                    User = get_user_model()
+                    cookie_user = User.objects.filter(pk=uid, is_active=True).first()
 
-    bearer_ident = None
-    bound_user = None
-    if bearer_token:
-        bearer_ident = verify_session_token(django_settings.SECRET_KEY, bearer_token)
-        if bearer_ident:
-            ih = (
-                IdentityHandle.objects.select_related("django_user")
-                .filter(user_pub_hex=bearer_ident["sub"])
-                .first()
-            )
-            if ih and ih.django_user:
-                bound_user = ih.django_user
+        bearer_ident = None
+        bound_user = None
+        if bearer_token:
+            bearer_ident = verify_session_token(django_settings.SECRET_KEY, bearer_token)
+            if bearer_ident:
+                ih = (
+                    IdentityHandle.objects.select_related("django_user")
+                    .filter(user_pub_hex=bearer_ident["sub"])
+                    .first()
+                )
+                if ih and ih.django_user:
+                    bound_user = ih.django_user
 
-    # In OPEN_KEYPAIR mode, a verified Bearer token without a local Django binding is still active;
-    # if a binding exists, respect django_user.is_active so admin revocation works immediately!
-    if bound_user is not None:
-        bound_user_active = bool(bound_user.is_active)
-    else:
-        bound_user_active = (auth_mode == ServerConfig.AUTH_MODE_OPEN_KEYPAIR)
+        # In OPEN_KEYPAIR mode, a verified Bearer token without a local Django binding is still active;
+        # if a binding exists, respect django_user.is_active so admin revocation works immediately!
+        if bound_user is not None:
+            bound_user_active = bool(bound_user.is_active)
+        else:
+            bound_user_active = (auth_mode == ServerConfig.AUTH_MODE_OPEN_KEYPAIR)
 
-    return {
-        "cfg": cfg,
-        "require_auth": require_auth,
-        "auth_mode": auth_mode,
-        "cookie_user": cookie_user,
-        "bearer_ident": bearer_ident,
-        "bound_user": bound_user,
-        "bound_user_active": bound_user_active,
-    }
+        return {
+            "cfg": cfg,
+            "require_auth": require_auth,
+            "auth_mode": auth_mode,
+            "cookie_user": cookie_user,
+            "bearer_ident": bearer_ident,
+            "bound_user": bound_user,
+            "bound_user_active": bound_user_active,
+        }
+    finally:
+        close_old_connections()
 
 
 @sync_to_async
 def _get_public_crews_payload() -> list:
-    out = []
-    for c in Crew.objects.filter(is_public=True).select_related("owner"):
-        out.append(
-            {
-                "slug": c.slug,
-                "name": c.name,
-                "owner": c.owner.username if c.owner else None,
-                "roomCount": len(c.rooms_list()),
-            }
-        )
-    return out
+    close_old_connections()
+    try:
+        out = []
+        for c in Crew.objects.filter(is_public=True).select_related("owner"):
+            out.append(
+                {
+                    "slug": c.slug,
+                    "name": c.name,
+                    "owner": c.owner.username if c.owner else None,
+                    "roomCount": len(c.rooms_list()),
+                }
+            )
+        return out
+    finally:
+        close_old_connections()
 
 
 async def _handle_raw_ws(scope, receive, send):
