@@ -291,7 +291,10 @@ static void onConfigWrite(uint16_t conn_hdl, BLECharacteristic* chr, uint8_t* da
 static void onPacketWrite(uint16_t conn_hdl, BLECharacteristic* chr, uint8_t* data, uint16_t len) {
   (void)conn_hdl;
   (void)chr;
-  if (len == 0 || len > yodel_fw::YODEL_MAX_PACKET_LEN) return;
+  if (data == nullptr || len < yodel_fw::YODEL_MIN_PACKET_LEN || len > yodel_fw::YODEL_MAX_PACKET_LEN) return;
+  const uint8_t ver = (data[0] >> 4) & 0x0F;
+  const uint8_t ptype = data[0] & 0x0F;
+  if ((ver != yodel_fw::YODEL_WIRE_VERSION && ver != 3) || !yodel_fw::isValidPacketType(ptype)) return;
   taskENTER_CRITICAL();
   txQueue.push(data, len, false);
   taskEXIT_CRITICAL();
@@ -308,7 +311,7 @@ static void setupBle() {
   yodelService.begin();
 
   configChar.setProperties(CHR_PROPS_WRITE | CHR_PROPS_READ);
-  configChar.setPermission(SECMODE_OPEN, SECMODE_OPEN);
+  configChar.setPermission(SECMODE_ENC_NO_MITM, SECMODE_ENC_NO_MITM);
   configChar.setMaxLen(8);
   configChar.setWriteCallback(onConfigWrite);
   configChar.begin();
@@ -318,7 +321,7 @@ static void setupBle() {
 
   // +3 bytes for [2B rssiDbm][1B snrQuarterDb] BLE RX notify prefix (243 B total)
   packetChar.setProperties(CHR_PROPS_WRITE_WO_RESP | CHR_PROPS_NOTIFY);
-  packetChar.setPermission(SECMODE_OPEN, SECMODE_OPEN);
+  packetChar.setPermission(SECMODE_ENC_NO_MITM, SECMODE_ENC_NO_MITM);
   packetChar.setMaxLen(yodel_fw::YODEL_MAX_PACKET_LEN + 3);
   packetChar.setWriteCallback(onPacketWrite);
   packetChar.begin();

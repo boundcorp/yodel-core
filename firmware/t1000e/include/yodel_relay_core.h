@@ -105,7 +105,7 @@ class BlindRelayEngine {
     if (len < YODEL_MIN_PACKET_LEN || len > YODEL_MAX_PACKET_LEN) return false;
     const uint8_t ver = (pkt[0] >> 4) & 0x0F;
     const uint8_t ptype = pkt[0] & 0x0F;
-    if (ver != YODEL_WIRE_VERSION || !isValidPacketType(ptype)) return false;
+    if ((ver != YODEL_WIRE_VERSION && ver != 3) || !isValidPacketType(ptype)) return false;
 
     const uint8_t hopCount = (pkt[7] >> 4) & 0x0F;
     const uint8_t maxHops = pkt[7] & 0x0F;
@@ -208,8 +208,14 @@ inline bool parseBleConfig(const uint8_t* data, size_t len, BleRadioConfig* out)
   const uint16_t bwKhz = static_cast<uint16_t>((static_cast<uint16_t>(data[5]) << 8) | data[6]);
   const int8_t txDbm = static_cast<int8_t>(data[7]);
 
+#if defined(YODEL_REGION_US915)
+  const bool validBand = (freqKhz >= 902000U && freqKhz <= 928000U);
+#elif defined(YODEL_REGION_EU868)
+  const bool validBand = (freqKhz >= 863000U && freqKhz <= 870000U);
+#else
   const bool validBand =
       (freqKhz >= 902000U && freqKhz <= 928000U) || (freqKhz >= 863000U && freqKhz <= 870000U);
+#endif
   const bool validSf = (sf >= 5 && sf <= 12);
   const bool validBw = (bwKhz == 125 || bwKhz == 250 || bwKhz == 500);
   if (!validBand || !validSf || !validBw) return false;
