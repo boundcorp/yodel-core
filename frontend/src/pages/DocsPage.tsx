@@ -98,6 +98,12 @@ export function DocsPage() {
               DIY HARDWARE GUIDE →
             </Link>
             <Link
+              to="/self-host"
+              className="rounded-lg border border-[var(--yodel-live)]/50 bg-[var(--yodel-live)]/10 px-3.5 py-2 text-xs font-extrabold text-[var(--yodel-live)] hover:bg-[var(--yodel-live)]/20"
+            >
+              SELF-HOST &amp; BOTS →
+            </Link>
+            <Link
               to="/protocol"
               className="rounded-lg border border-[var(--yodel-border)] bg-[var(--yodel-surface)] px-3.5 py-2 text-xs font-extrabold text-[var(--yodel-text)] hover:border-[var(--yodel-repaired)]"
             >

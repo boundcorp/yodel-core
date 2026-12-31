@@ -6,11 +6,13 @@ import { DevicePage } from './pages/DevicePage';
 import { DocsPage } from './pages/DocsPage';
 import { HomePage } from './pages/HomePage';
 import { ProtocolPage } from './pages/ProtocolPage';
+import { SelfHostPage } from './pages/SelfHostPage';
 import { assetUrl } from './utils/assetUrl';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Overview' },
   { to: '/build', label: 'Build DIY' },
+  { to: '/self-host', label: 'Self-Host & Bots' },
   { to: '/docs', label: 'Docs' },
   { to: '/protocol', label: 'Protocol' },
 ];
@@ -119,6 +121,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<HomePage daylight={daylight} />} />
           <Route path="/build" element={<BuildPage />} />
+          <Route path="/self-host" element={<SelfHostPage />} />
           <Route path="/docs" element={<DocsPage />} />
           <Route path="/protocol" element={<ProtocolPage />} />
           <Route path="/device" element={<DevicePage />} />
@@ -133,6 +136,9 @@ export default function App() {
           <div className="flex flex-wrap items-center gap-4 font-bold">
             <Link to="/build" className="hover:text-[var(--yodel-text)]">
               Build DIY
+            </Link>
+            <Link to="/self-host" className="hover:text-[var(--yodel-text)]">
+              Self-Host &amp; Bots
             </Link>
             <Link to="/docs" className="hover:text-[var(--yodel-text)]">
               Docs
