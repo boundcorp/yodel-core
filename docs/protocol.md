@@ -2,11 +2,12 @@
 
 Yodel eliminates the "Live vs Async" mode switch. **Every utterance streams live AND becomes a verifiably delivered historical clip via selective-repeat NACK repair.**
 
-## 1. Radio Profiles (US915) & Auto SF7 / CAD-Scanned SF10 Fallback
-| Profile | Freq | SF | BW | CR | Preamble | TX Power | Default Opus |
+## 1. Radio Profiles (US915) & FCC §15.247 DTS Compliance
+| Profile | Freq | SF | BW | CR | Preamble | TX Power | Mode & FCC Note |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `LIVE_SF7_BW500` (Default RX) | 915.0 MHz | 7 | 500 kHz | 4/5 | 8 sym (`2.05 ms`) | +22 dBm | 8 kbps (60 ms, In-Band FEC) |
-| `DEEP_SF10_BW250` (CAD Fallback) | 915.0 MHz | 10 | 250 kHz | 4/5 | 150 sym (`614.4 ms`) | +22 dBm | 6 kbps (60 ms, In-Band FEC) |
+| `LIVE_SF7_BW500` (Default RX) | 915.0 MHz | 7 | 500 kHz | 4/5 | 8 sym (`3.14 ms` w/ 4.25 sync) | +22 dBm | **FCC §15.247 DTS** (`>= 500 kHz` 6 dB BW); 8 kbps Opus (60 ms or 180 ms aggregated frames) |
+| `DEEP_SF9_BW500` (Production DTS Fallback) | 915.0 MHz | 9 | 500 kHz | 4/5 | 60 sym (`65.8 ms` w/ 4.25 sync) | +22 dBm | **FCC §15.247 DTS** compliant deep-range tier for captions, GPS beacons, pins & async clips |
+| `DEEP_SF10_BW250` (Bench / FHSS-Only Legacy) | 902–928 MHz FHSS | 10 | 250 kHz | 4/5 | `<= 60` sym (FHSS `<= 400 ms` dwell) | +22 dBm | **Async/captions only** (not live 60 ms streaming); US915 production requires 50-ch FHSS (`<= 400 ms` dwell) — never fixed-freq `915.0 MHz` at `+22 dBm` |
 
 - **Automatic Dual-Modem CAD Fallback (`yodel_cad_fallback.h`):** T1000-E nodes stay on `SF7 / 500 kHz` RX ~98% of the time for zero-latency 60 ms live voice, suppressing CAD peeks for `1500 ms` after any `SF7` RX/TX burst and whenever TX frames are queued. When idle on `SF7`, the LR1110 performs a ~10 ms hardware Channel Activity Detection (CAD) peek on `SF10 / 250 kHz` every **`500 ms`**:
   - `CAD_FREE` → immediately snaps back to `SF7 / 500 kHz` RX.
@@ -40,7 +41,8 @@ Yodel eliminates the "Live vs Async" mode switch. **Every utterance streams live
    * **Swarm repair:** Both the original transmitter *and* any nearby teammate or blind relay caching `clipId` can retransmit the requested frames!
 4. **`BEACON` (`type=4`):** `[1B batteryPct][1B callsignLen][UTF-8 callsign]` + optional `[1B flags (bit0=hasGps 0x01, bit1=hasDeviceCert 0x02, bit2=hasInventoryHash 0x04, bit3=isIdle 0x08)][10B GPS][134B DeviceCert][4B inventoryHash uint32 BE]`
    * Opt-in encrypted GPS coordinates (`latE7`/`lonE7` in `1e-7` degrees, `altM` signed meters), delegated 134 B root-signed Ed25519 `DeviceCert`, canonical 4-byte FNV-1a `inventoryHash` over the device's rolling 50-message / 6-hour `(roomId, senderId, msgId)` set, and the zero-extra-byte `FLAG_IDLE` (`0x08`) presence bit (`0` = `LIVE`, `1` = `IDLE` spectate; `DISCONNECTED` closes `/ws` and ceases beacons) ride inside the AES-256-GCM ciphertext (`<= 191 B` total wire frame, well within the 220 B LoRa MTU). Blind RF Repeaters cannot read coordinates, presence flags, or inventory hashes; legacy beacons without extensions remain 100% compatible.
-5. **`CLIP_TRANSCRIPT` (`type=5`):** `[1B textLen (<=160)][UTF-8 caption]`
+5. **`CLIP_TRANSCRIPT` (`type=5`):** `[1B textLen (<=110 signed / <=160 unsigned)][UTF-8 caption][optional 0x01 + 64B Ed25519 sig]`
+   * Codepoint-safe UTF-8 truncation guarantees `<= 220 B` LoRa MTU even with the 64 B Ed25519 signature (`12 + 12 + 1 + 110 + 65 = 200 B`).
    * Encrypted with the same crew AES-256-GCM key and tagged with the utterance's `(roomId, senderId, clipId)`.
    * Transmitted **2× (40 ms apart)** after `CLIP_END` (~94% survival at 25% RF packet loss) so receivers attach searchable captions to the Verified Voice Feed card AND push a live wrist caption to paired Pebble watches (`KEY_CAPTION_TEXT = 10005`, 256 B inbox).
 6. **`LOCATION_PIN` (`type=6`):** `[4B latE7 int32 BE][4B lonE7 int32 BE][2B altM int16 BE][1B labelLen (<=32)][UTF-8 label]`
@@ -59,7 +61,7 @@ To pair a whole crew offline without typing passphrases or channel lists, Yodel 
 ```text
 yodel://crew/v1?p=<base64url({"v":1,"pass":"open-mesh","prof":"SF7"|"SF10","kbps":8,"rooms":[[101,"#MAIN"],...],"wake":[[label,phrase,action,roomId,mutedFlag],...]})>
 ```
-Scanning the QR with the stock Android/iOS camera launches `yodel://crew/v1?p=...`, which `RootLayout` intercepts (with an explicit confirmation modal) and passes to `YodelRadio.importCrewUri()` to apply the crew AES-256-GCM key, rooms, RF profile, Opus bitrate, and shared zero-shot wake rules immediately.
+Scanning the QR with the stock Android/iOS camera launches `yodel://crew/v1?p=...`, which `RootLayout` intercepts (with an explicit confirmation modal) and passes to `YodelRadio.importCrewUri()` to apply the crew AES-256-GCM key, rooms, RF profile, and Opus bitrate immediately.
 
 ### Auth v2 Air-Gapped Server Enrollment URI (`yodel://enroll/v2`)
 For sovereign `LOCAL_ACCOUNTS` Yodel Base servers (e.g., dispatch or private organizations running with zero Yodel Cloud sync), a server owner mints a single-use enrollment QR via `POST /api/auth/enroll/create`:
