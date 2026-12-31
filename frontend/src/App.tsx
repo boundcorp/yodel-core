@@ -30,7 +30,7 @@ export default function App() {
   }, [daylight]);
 
   return (
-    <div className="min-h-screen bg-[var(--yodel-bg)] text-[var(--yodel-text)]">
+    <div className="min-h-screen text-[var(--yodel-text)]">
       <header className="sticky top-0 z-20 border-b border-[var(--yodel-border)] bg-[var(--yodel-bg)]/95 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-3.5">
           <NavLink to="/" className="flex items-center gap-3">
