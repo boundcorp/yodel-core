@@ -63,6 +63,96 @@ _WMO_CODES = {
 # Optional injectable hooks for tests
 _WEATHER_FETCHER: Optional[Callable[[float, float], dict]] = None
 _ERGONAUT_CALLER: Optional[Callable[[str, str, Optional[dict]], dict]] = None
+_SCOUT_LLM_CALLER: Optional[Callable[[str, str, bool], Optional[str]]] = None
+
+KNOWLEDGE_DIR = DEFAULT_BOTS_DIR / "scout" / "knowledge"
+
+
+def _scout_memory_dir() -> Path:
+    data_dir = Path(os.environ.get("YODEL_DATA_DIR", "/data"))
+    mem_dir = data_dir / "scout_memory"
+    try:
+        mem_dir.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        mem_dir = Path("/tmp/yodel_scout_memory")
+        mem_dir.mkdir(parents=True, exist_ok=True)
+    return mem_dir
+
+
+def load_mountain_knowledge(max_chars: int = 16000) -> str:
+    """Load seeded mountain KBs (e.g. Mt. Rose) + persistent self-learned mountain notes."""
+    chunks: list[str] = []
+    for folder in (KNOWLEDGE_DIR, _scout_memory_dir()):
+        if not folder.exists():
+            continue
+        for md in sorted(folder.glob("*.md")):
+            try:
+                content = md.read_text(encoding="utf-8", errors="ignore").strip()
+                if content:
+                    chunks.append(content)
+            except OSError:
+                continue
+    combined = "\n\n---\n\n".join(chunks)
+    return combined[:max_chars]
+
+
+def save_mountain_note(topic_slug: str, note: str) -> Path:
+    """Persist a self-learned mountain/resort note to durable DATA_DIR/scout_memory."""
+    clean_slug = re.sub(r"[^a-z0-9_-]", "_", (topic_slug or "general").strip().lower()).strip("_") or "general"
+    path = _scout_memory_dir() / f"{clean_slug}.md"
+    ts = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())
+    entry = f"\n- [{ts}] {note.strip()}\n"
+    if not path.exists():
+        path.write_text(f"# Learned Notes: {clean_slug.replace('_', ' ').title()}\n{entry}", encoding="utf-8")
+    else:
+        with path.open("a", encoding="utf-8") as f:
+            f.write(entry)
+    return path
+
+
+def _call_openai_responses_with_search(system_prompt: str, user_prompt: str, enable_web_search: bool = True) -> Optional[str]:
+    """Call OpenAI Responses API with optional built-in web_search_preview using OPENAI_API_KEY."""
+    if _SCOUT_LLM_CALLER is not None:
+        return _SCOUT_LLM_CALLER(system_prompt, user_prompt, enable_web_search)
+
+    api_key = os.environ.get("OPENAI_API_KEY", "").strip()
+    if not api_key:
+        return None
+    model = os.environ.get("YODEL_BOT_LLM_MODEL", "gpt-4o-mini").strip() or "gpt-4o-mini"
+    base_url = os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1").strip().rstrip("/")
+    payload: dict[str, Any] = {
+        "model": model,
+        "instructions": system_prompt,
+        "input": user_prompt,
+        "max_output_tokens": 350,
+    }
+    if enable_web_search:
+        payload["tools"] = [{"type": "web_search_preview"}]
+
+    req = urllib.request.Request(
+        f"{base_url}/responses",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+            "User-Agent": "YodelBase/2.0",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        # Extract output_text or assistant message text blocks
+        if isinstance(data.get("output_text"), str) and data["output_text"].strip():
+            return data["output_text"].strip()
+        for item in data.get("output") or []:
+            if item.get("type") == "message":
+                for c in item.get("content") or []:
+                    if c.get("type") in ("output_text", "text") and c.get("text"):
+                        return str(c["text"]).strip()
+    except Exception as exc:
+        print(f"[yodel-base] scout LLM error: {exc}", flush=True)
+    return None
 
 
 @dataclass
@@ -670,10 +760,61 @@ def _handle_scout_message(
             parts.append(f"{m['callsign']}{status}: {pos} ({age_txt})")
         return " · ".join(parts)
 
-    # 5. Concise radio help
+    # 5. Self-learning memory & Full LLM + Web Search + Mountain Knowledge Base (e.g. Mt. Rose)
+    remember_match = re.match(r"^(?:remember|save note|note|learn about)\s+(.+)$", text.strip(), re.I)
+    kb_text = load_mountain_knowledge()
+    crew_ctx_parts = []
+    if lat is not None and lon is not None:
+        crew_ctx_parts.append(f"User GPS: {lat:.5f}, {lon:.5f}")
+    if crew_slug:
+        crew_ctx_parts.append(f"Active crew: {crew_slug}")
+
+    sys_prompt = (
+        "You are @scout, a concise, radio-friendly mountain & crew assistant inside Yodel Voice Mesh Radio. "
+        "Keep answers clear, practical, and under 600 characters unless the user asks for details. "
+        "Use the Mountain Knowledge Base below for exact lift/run names, trail intersections, lodges, and schedules. "
+        "Use web search whenever the user asks for live snow reports, lift status, current events, or mountains not yet in the KB.\n\n"
+        + ("\n".join(crew_ctx_parts) + "\n\n" if crew_ctx_parts else "")
+        + (f"=== MOUNTAIN KNOWLEDGE BASE ===\n{kb_text}" if kb_text else "")
+    )
+
+    if remember_match:
+        subject = remember_match.group(1).strip()
+        if low.startswith("learn about"):
+            llm_summary = _call_openai_responses_with_search(
+                sys_prompt,
+                f"Research '{subject}' (lifts, key runs & intersections, lodges/cafeterias, hours) and summarize concisely in bullet points.",
+                enable_web_search=True,
+            )
+            if llm_summary:
+                save_mountain_note(subject[:32], llm_summary)
+                return f"Learned & saved to mountain memory:\n{llm_summary[:900]}"
+            return "Web search requires OPENAI_API_KEY on this server to auto-learn new mountains."
+        save_mountain_note("mt_rose_ski_tahoe" if "rose" in low else "field_notes", subject)
+        return f"Saved to mountain memory: \"{subject[:180]}\""
+
+    llm_reply = _call_openai_responses_with_search(sys_prompt, text.strip(), enable_web_search=True)
+    if llm_reply:
+        return llm_reply[:1200]
+
+    # 6. Offline keyword search fallback over local Mountain KB (zero API key needed)
+    if kb_text and len(low) >= 4:
+        tokens = [t for t in re.findall(r"[a-z0-9']+", low) if len(t) >= 3 and t not in ("the", "and", "how", "what", "where", "does", "meet", "with", "from", "runs", "open")]
+        if tokens:
+            scored = []
+            for line in kb_text.splitlines():
+                ll = line.lower()
+                hits = sum(1 for t in tokens if t in ll)
+                if hits > 0 and line.strip().startswith("-"):
+                    scored.append((hits, line.strip()))
+            scored.sort(key=lambda x: x[0], reverse=True)
+            if scored:
+                return "Mountain KB:\n" + "\n".join(s[1] for s in scored[:4])
+
+    # 7. Concise radio help
     return (
         "Scout ready (DM-first). Ask me: 'what did I miss?', 'where is <name>?', "
-        "'weather', or 'drop a Hazard pin'."
+        "'weather', 'drop a Hazard pin', or ask about Mt. Rose runs, lifts & lodges."
     )
 
 

@@ -1,0 +1,132 @@
+# Mt. Rose Ski Tahoe — Mountain Knowledge Base
+
+- **Location:** Reno / Lake Tahoe, NV (`39.3286, -119.8858`) · Base Elevation `8,260 ft` (highest base in Tahoe) · Summit `9,700 ft` · Vertical `1,800 ft`.
+- **Official Site:** https://skirose.com
+
+## Operating Hours & 2026–2027 Season Calendar
+- **Season Dates:** Opened Nov 6, 2026 · Projected Closing Apr 18, 2027 (weather permitting).
+- **Daily Lift Hours:** 9:00 AM – 4:00 PM.
+- **Early Access:** Zephyr Express (Winters Creek side) opens at **8:30 AM** for season pass holders.
+- **Lift Ticket Windows:** Full-Day 9:00 AM – 4:00 PM · Morning Half-Day 9:00 AM – 12:30 PM · Afternoon Half-Day 12:30 PM – 4:00 PM.
+- **Open Late Program:** Select Fridays & Saturdays — select lifts stay open until **6:00 PM**; food, drinks & music on the Lakeview Express summit view deck until 5:00 PM; Timbers Bar open until 6:00 PM.
+- **Events & Tubing:** Wildslide Tahoe snow tubing (Fri–Sun + holidays); HS racing/training Wed & Fri 1–4 PM (Jan–Feb); USFS 'Explore with a Ranger' talks & Ski California Safety Day.
+
+## Lodges, Cafeterias & Amenities
+- **Mt. Rose Main Lodge (`39.3288, -119.8855`, 8,260 ft):**
+  - **Lodgepole Cafe:** Primary cafeteria-style dining & quick hot food.
+  - **Higher Grounds Coffee Bar:** Espresso, coffee & morning grab-and-go.
+  - **Timbers Bar / Timbers Level:** Slope-side bar & lounge for apres-ski drinks and food (open until 6:00 PM on Open Late nights).
+  - **Floor Guide:** Lower level = Rentals, Lessons, Tuning Center; Main floor = Tickets, Season Passes, Dining, Guest Services; Upper level = Mountain View Dining & Mother's Alcove.
+- **Winters Creek Lodge (Slide Side / Galena Side, `39.3183, -119.8732`):**
+  - Modern lodge overlooking Washoe Valley with its own parking, ticket windows, food & beverage, and direct access via **Zephyr Express** (high-speed 6-pack, 8:30 AM passholder early open).
+- **Ski Patrol:** Main Lodge & Summit patrol stations.
+
+## Chairlifts & Surface Lifts (11 Total — OSM Verified)
+- **America** (chair_lift, `39.3344, -119.8741`) → connects to: 9 Lives, Barry's Cornice, Pieces of Eight, Six Gun
+- **Chuter** (chair_lift, `39.3227, -119.8742`) → connects to: Chaos, Tailings
+- **Galena** (chair_lift, `39.3202, -119.8924`) → connects to: Aida's, Galena, North Rim, Relay, Sunset
+- **Lakeview Express** (chair_lift, `39.3213, -119.8864`) → connects to: Bullwhip, Greg's Gamble, Northwest Passage, Ponderosa, Six Gun, Waterfall
+- **Little Mule** (magic_carpet, `39.3285, -119.8847`) → connects to: Show Off
+- **Magic** (magic_carpet, `39.3274, -119.8841`) → connects to: Show Off
+- **Northwest Express** (chair_lift, `39.3210, -119.8845`) → connects to: Bullwhip, Main Lodge Return, Ponderosa, Show Off, Tahoe Vista, Upper Northwest
+- **Rocco** (magic_carpet, `39.3366, -119.8765`) → connects to: 10 G, Chicken Chute, Creekside, Lower Cascade, Pony Express, Schoolyard
+- **Skyridge Chair** (chair_lift, `39.3342, -119.8767`) → connects to: 4 of a Kind, Four Fun, High Five
+- **Wizard** (chair_lift, `39.3262, -119.8882`) → connects to: Broomstick, Dragon's Tail, Magic Potion, Merlin, Mystic, Spellbound, Warlock, Witches Brew
+- **Zephyr Express** (chair_lift, `39.3162, -119.8772`) → connects to: High Traverse, Main Lodge Return, Silver Dollar, Slide Bowl
+
+## Runs & Trail Intersections (95 Named Runs — OSM Verified)
+- **10 G** [🔵 Blue (Intermediate)] · Lifts: Rocco · Meets: Cascade, Olsen Cutoff
+- **4 of a Kind** [◆ Black (Advanced)] · Lifts: Skyridge Chair · Meets: Four Fun
+- **5 Bowl** [🔵 Blue (Intermediate)] · Meets: Flat Pine, Olsen Cutoff
+- **5 Trees** [◆ Black (Advanced)] · Meets: Flat Pine, Olsen Cutoff
+- **7th Heaven** [◆ Black (Advanced)] · Meets: Pieces of Eight
+- **9 Lives** [◆ Black (Advanced)] · Lifts: America · Meets: Barry's Cornice, Pieces of Eight
+- **Aida's** [◆ Black (Advanced)] · Lifts: Galena · Meets: Kit Carson Bowl
+- **Around the World** [🟢 Green (Easy)] · Meets: Buckboard, Bunker, Galena, Kit Carson Traverse, Lakeside, Lariat, Lone Tree, Sunset
+- **Badlands** [unknown] · Meets: Bruce's
+- **Barry's Cornice** [◆ Black (Advanced)] · Lifts: America · Meets: 9 Lives, Pieces of Eight
+- **Beehive** [◆ Black (Advanced)]
+- **Big Bonanza** [🔵 Blue (Intermediate)] · Meets: High Traverse, Slide Bowl
+- **Bronco** [🟢 Green (Easy)] · Meets: Galena, Mustang, North Rim
+- **Broomstick** [🟢 Green (Easy)] · Lifts: Wizard · Meets: Dragon's Tail, Magic Potion, Merlin
+- **Bruce's** [🔵 Blue (Intermediate)] · Meets: Badlands, Log Flume, Washoe Zephyr
+- **Buckboard** [🟢 Green (Easy)] · Meets: Around the World, Galena
+- **Bullwhip** [◆ Black (Advanced)] · Lifts: Lakeview Express, Northwest Express · Meets: Northwest Passage, Ponderosa
+- **Bunker** [🔵 Blue (Intermediate)] · Meets: Around the World, Lakeside
+- **Cardiac Ridge** [◆◆ Double Black (Expert)]
+- **Cascade** [🔵 Blue (Intermediate)] · Meets: 10 G, Olsen Cutoff, Upper Cascade
+- **Central Pacific** [◆ Black (Advanced)]
+- **Chaos** [◆◆ Double Black (Expert)] · Lifts: Chuter
+- **Charge** [◆◆ Double Black (Expert)]
+- **Chicken Chute** [🟢 Green (Easy)] · Lifts: Rocco · Meets: Olsen Cutoff
+- **Climax Bowl** [◆ Black (Advanced)]
+- **Comstock Glade** [◆ Black (Advanced)]
+- **Creekside** [🟢 Green (Easy)] · Lifts: Rocco
+- **Cutthroat** [◆ Black (Advanced)]
+- **Detonator** [◆◆ Double Black (Expert)]
+- **Dragon's Tail** [🟢 Green (Easy)] · Lifts: Wizard · Meets: Broomstick, Magic Potion, Merlin, Spellbound, Witches Brew
+- **El Cap** [◆◆ Double Black (Expert)]
+- **Express** [◆ Black (Advanced)] · Meets: Kit Carson Traverse, Northwest Passage, Upper Northwest
+- **Flat Pine** [🔵 Blue (Intermediate)] · Meets: 5 Bowl, 5 Trees
+- **Four Fun** [🔵 Blue (Intermediate)] · Lifts: Skyridge Chair · Meets: 4 of a Kind, Olsen Cutoff
+- **Fuse** [◆◆ Double Black (Expert)] · Meets: Silver Dollar
+- **Galena** [🟢 Green (Easy)] · Lifts: Galena · Meets: Around the World, Bronco, Buckboard, Merlin, North Rim, Northwest Passage, Old School, Ponderosa, Relay, Spellbound
+- **Gold Run** [◆ Black (Advanced)] · Meets: Mine Train
+- **Greg's Gamble** [◆ Black (Advanced)] · Lifts: Lakeview Express · Meets: Waterfall
+- **Hertz Trail** [🟢 Green (Easy)] · Meets: Olsen Cutoff
+- **High Five** [🔵 Blue (Intermediate)] · Lifts: Skyridge Chair · Meets: Olsen Cutoff
+- **High Traverse** [🔵 Blue (Intermediate)] · Lifts: Zephyr Express · Meets: Big Bonanza
+- **Hollywood** [◆ Black (Advanced)]
+- **Hornet's Nest** [◆◆ Double Black (Expert)]
+- **Jackpot** [◆◆ Double Black (Expert)]
+- **Jetta** [◆ Black (Advanced)] · Meets: Kit Carson Bowl, Kit Carson Traverse
+- **Kit Carson Bowl** [🔵 Blue (Intermediate)] · Meets: Aida's, Jetta, Kit Carson Traverse
+- **Kit Carson Traverse** [🔵 Blue (Intermediate)] · Meets: Around the World, Express, Jetta, Kit Carson Bowl, Ramsey's, Tahoe Vista, Upper Northwest
+- **Lakeside** [🟢 Green (Easy)] · Meets: Around the World, Bunker
+- **Lariat** [🟢 Green (Easy)] · Meets: Around the World, Lone Tree
+- **Little Red Glade** [◆ Black (Advanced)]
+- **Log Flume** [🔵 Blue (Intermediate)] · Meets: Bruce's, Slide Bowl
+- **Lone Tree** [🔵 Blue (Intermediate)] · Meets: Around the World, Lariat
+- **Lowball** [◆ Black (Advanced)]
+- **Lower Cascade** [🟢 Green (Easy)] · Lifts: Rocco
+- **Macho Bowl** [◆ Black (Advanced)]
+- **Magic Potion** [🟢 Green (Easy)] · Lifts: Wizard · Meets: Broomstick, Dragon's Tail, Merlin, Warlock, Witches Brew
+- **Main Lodge Return** [🔵 Blue (Intermediate)] · Lifts: Northwest Express, Zephyr Express · Meets: Silver Dollar, Upper Northwest
+- **Merlin** [🟢 Green (Easy)] · Lifts: Wizard · Meets: Broomstick, Dragon's Tail, Galena, Magic Potion, Warlock, Witches Brew
+- **Miller Time** [◆ Black (Advanced)]
+- **Mine Train** [🔵 Blue (Intermediate)] · Meets: Gold Run, Silver Dollar, Sunrise Bowl
+- **Mineshaft** [◆ Black (Advanced)]
+- **Mustang** [🟢 Green (Easy)] · Meets: Bronco
+- **Mystic** [🟢 Green (Easy)] · Lifts: Wizard · Meets: Spellbound
+- **Nightmare** [◆◆ Double Black (Expert)]
+- **North Rim** [🟢 Green (Easy)] · Lifts: Galena · Meets: Bronco, Galena
+- **Northwest Passage** [◆ Black (Advanced)] · Lifts: Lakeview Express · Meets: Bullwhip, Express, Galena, Ponderosa
+- **Old School** [🟢 Green (Easy)] · Meets: Galena
+- **Olsen Cutoff** [🟢 Green (Easy)] · Meets: 10 G, 5 Bowl, 5 Trees, Cascade, Chicken Chute, Four Fun, Hertz Trail, High Five, Rich's Run, Upper Cascade
+- **Outlaw** [◆ Black (Advanced)] · Meets: Sunrise Bowl
+- **Pieces of Eight** [◆ Black (Advanced)] · Lifts: America · Meets: 7th Heaven, 9 Lives, Barry's Cornice
+- **Playground** [◆ Black (Advanced)]
+- **Ponderosa** [🔵 Blue (Intermediate)] · Lifts: Lakeview Express, Northwest Express · Meets: Bullwhip, Galena, Northwest Passage, Six Gun, Waterfall
+- **Pony Express** [🟢 Green (Easy)] · Lifts: Rocco
+- **Ramsey's** [🔵 Blue (Intermediate)] · Meets: Kit Carson Traverse
+- **Relay** [🟢 Green (Easy)] · Lifts: Galena · Meets: Galena
+- **Rich's Run** [🟢 Green (Easy)] · Meets: Olsen Cutoff
+- **Saddle** [◆◆ Double Black (Expert)]
+- **Schoolyard** [🟢 Green (Easy)] · Lifts: Rocco
+- **Show Off** [🟢 Green (Easy)] · Lifts: Little Mule, Magic, Northwest Express
+- **Silver Dollar** [🔵 Blue (Intermediate)] · Lifts: Zephyr Express · Meets: Fuse, Main Lodge Return, Mine Train, Slide Bowl, Sunrise Bowl
+- **Six Gun** [◆ Black (Advanced)] · Lifts: America, Lakeview Express · Meets: Ponderosa, Waterfall
+- **Slide Bowl** [🔵 Blue (Intermediate)] · Lifts: Zephyr Express · Meets: Big Bonanza, Log Flume, Silver Dollar
+- **Spellbound** [🟢 Green (Easy)] · Lifts: Wizard · Meets: Dragon's Tail, Galena, Mystic
+- **Sunrise Bowl** [🔵 Blue (Intermediate)] · Meets: Mine Train, Outlaw, Silver Dollar
+- **Sunset** [◆ Black (Advanced)] · Lifts: Galena · Meets: Around the World
+- **Tahoe Vista** [◆ Black (Advanced)] · Lifts: Northwest Express · Meets: Kit Carson Traverse, Upper Northwest
+- **Tailings** [◆ Black (Advanced)] · Lifts: Chuter
+- **Upper Cascade** [🔵 Blue (Intermediate)] · Meets: Cascade, Olsen Cutoff
+- **Upper Northwest** [🔵 Blue (Intermediate)] · Lifts: Northwest Express · Meets: Express, Kit Carson Traverse, Main Lodge Return, Tahoe Vista
+- **Warlock** [🟢 Green (Easy)] · Lifts: Wizard · Meets: Magic Potion, Merlin
+- **Washoe Zephyr** [◆ Black (Advanced)] · Meets: Bruce's
+- **Waterfall** [◆ Black (Advanced)] · Lifts: Lakeview Express · Meets: Greg's Gamble, Ponderosa, Six Gun
+- **Wild Card** [◆ Black (Advanced)]
+- **Witches Brew** [🟢 Green (Easy)] · Lifts: Wizard · Meets: Dragon's Tail, Magic Potion, Merlin
+- **Yellow Jacket** [◆◆ Double Black (Expert)]
