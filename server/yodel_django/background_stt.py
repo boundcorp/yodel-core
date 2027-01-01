@@ -45,8 +45,26 @@ def compute_crew_topic_hex(passphrase: str) -> str:
     return hmac.new(root, b"yodel-uplink-v1", hashlib.sha256).digest()[:16].hex()
 
 
+_PBKDF2_STT_CACHE: Dict[str, bytes] = {}
+
+
 def derive_room_key_v2(passphrase: str, room_id: int) -> bytes:
-    return hashlib.sha256(f"yodel-v1:{passphrase}:{room_id}".encode("utf-8")).digest()
+    """Hardened Wire v3 KDF matching YodelCrypto.kt, YodelRadioModule.swift, and yodel_base.py."""
+    master = _PBKDF2_STT_CACHE.get(passphrase)
+    if master is None:
+        master = hashlib.pbkdf2_hmac(
+            "sha256",
+            passphrase.encode("utf-8"),
+            b"yodel-kdf-v3-salt",
+            100_000,
+            dklen=32,
+        )
+        if len(_PBKDF2_STT_CACHE) > 32:
+            _PBKDF2_STT_CACHE.clear()
+        _PBKDF2_STT_CACHE[passphrase] = master
+    prk = hmac.new(b"\x00" * 32, master, hashlib.sha256).digest()
+    info = f"yodel-v3-room:{room_id & 0xFFFF}:0".encode("utf-8") + b"\x01"
+    return hmac.new(prk, info, hashlib.sha256).digest()
 
 
 def derive_room_key_v3(epoch_key_32: bytes, room_id: int) -> bytes:
